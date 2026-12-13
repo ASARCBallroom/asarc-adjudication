@@ -13,6 +13,8 @@ const ok = (w, p) => db.pins[w] === p && w !== undefined;
 const rpcs = {
   judge_login: a => a.p_judge !== '__scrut' && ok(a.p_judge, a.p_pin),
   scrut_login: a => ok('__scrut', a.p_pin),
+  scrut_exists: () => !!db.pins.__scrut,
+  scrut_init: a => { if (db.pins.__scrut) return 'exists'; db.pins.__scrut = a.p_new; return 'ok'; },
   submit_marks: a => { if (!ok(a.p_judge, a.p_pin)) return 'bad_pin'; if (db.live['pub:' + a.p_heat]) throw 'Heat ' + a.p_heat + ' has already been published.';
     const k = a.p_heat + '|' + a.p_judge; if (db.marks[k]) return 'already'; db.marks[k] = { heat_no: a.p_heat, judge_id: a.p_judge, payload: a.p_payload }; setLive('sub:' + a.p_heat + ':' + a.p_judge, Date.now()); return 'ok'; },
   scrut_put: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; setLive(a.p_key, a.p_value); return 'ok'; },

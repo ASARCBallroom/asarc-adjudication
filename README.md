@@ -37,10 +37,10 @@ The scoring lives in `src/engine.js` and is covered by `node --test tests/engine
 
 ## Setting up a new competition
 
-1. In Supabase, open **SQL Editor**, paste `supabase/schema.sql`, change `CHANGE-ME-123` near the bottom to your scrutineer PIN, and run it.
+1. In Supabase, open **SQL Editor**, paste `supabase/schema.sql` and run it. (Already done for the `asarc-adjudication` project.)
 2. In **Project Settings → API**, copy the Project URL and the `anon` public key into `config.js`. (Never the `service_role` key.)
 3. Publish the folder to the web host.
-4. Open the site, go to **Setup**, sign in with the scrutineer PIN, set each judge's name and PIN, and import couples and heats (paste from the Mastersheet's Couples and Schedule tabs).
+4. Open the site and go to **Scrutineer**. The first visit asks you to choose the scrutineer PIN, so do this straight after the first deploy. Then in **Setup** set each judge's name and PIN, and import couples and heats (paste from the Mastersheet's Couples and Schedule tabs).
 
 With `config.js` left blank the app runs in **demo mode**: everything stays in one browser, with sample heats from ASARC 2026.
 

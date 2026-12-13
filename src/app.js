@@ -364,6 +364,12 @@ function clearAll() {
 function saveJudges() { setData('judges', S.judges.map(j => CLOUD ? { id: j.id, name: j.name } : j)); }
 function toast(msg) { const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'alert'); el.textContent = msg; document.body.append(el); setTimeout(() => el.remove(), 6000); }
 function viewScrutLogin() {
+  if (U.scrutNew == null) C.scrutExists().then(x => { U.scrutNew = !x; render(); }).catch(() => {});
+  if (U.scrutNew) return `<div class="card" style="max-width:460px;margin:6vh auto"><h2 class="heatT">Choose the scrutineer PIN</h2>
+    <p class="note">First time here: choose a PIN of 6 or more digits. It protects the Scrutineer and Setup tabs. Keep it to yourself and your scrutineer.</p>
+    <form id="sinit"><input id="sp1" type="password" inputmode="numeric" autocomplete="new-password" placeholder="New PIN" style="width:100%;font-size:24px;text-align:center;margin-bottom:8px" aria-label="New PIN">
+    <input id="sp2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Type it again" style="width:100%;font-size:24px;text-align:center" aria-label="Repeat PIN">
+    <p id="sperr" class="note" style="color:#b3261e"></p><button class="pri" type="submit">Set PIN and sign in</button></form></div>`;
   return `<div class="card" style="max-width:460px;margin:6vh auto"><h2 class="heatT">Scrutineer sign in</h2>
     <p class="note">The Scrutineer and Setup tabs need the scrutineer PIN.</p>
     <form id="sform"><input id="sp" type="password" inputmode="numeric" autocomplete="current-password" style="width:100%;font-size:24px;text-align:center" aria-label="Scrutineer PIN">
@@ -385,6 +391,11 @@ function render() {
   document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + r));
   $('#app').style.maxWidth = (r === 'scoreboard' || r === 'tracker') ? 'none' : ''; $('#app').style.paddingBottom = (r === 'scoreboard' || r === 'tracker') ? '0' : ''; const y = scrollY; $('#app').innerHTML = needScrut(r) ? viewScrutLogin() : views[r](); scrollTo(0, y);
   const np = $('#net'); if (np) np.innerHTML = netPill();
+  const si = $('#sinit'); if (si) { $('#sp1').focus(); si.onsubmit = async e => { e.preventDefault(); const p1 = $('#sp1').value.trim();
+    if (p1.length < 6) return $('#sperr').textContent = 'Use at least 6 digits.';
+    if (p1 !== $('#sp2').value.trim()) return $('#sperr').textContent = 'The two PINs do not match.';
+    try { const r = await C.scrutInit(p1); if (r === 'ok') { U.scrutNew = false; toast('Scrutineer PIN set.'); render(); } else { U.scrutNew = false; render(); toast('A scrutineer PIN already exists. Sign in with it.'); } }
+    catch (err) { $('#sperr').textContent = err.message; } }; }
   const sf = $('#sform'); if (sf) { $('#sp').focus(); sf.onsubmit = async e => { e.preventDefault(); $('#sperr').textContent = 'Checking…';
     try { if (await C.scrutLogin($('#sp').value)) render(); else $('#sperr').textContent = 'That PIN does not match.'; }
     catch (err) { $('#sperr').textContent = /fetch|network/i.test(err.message) ? 'No connection. Check the wifi and try again.' : err.message; } }; }

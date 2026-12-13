@@ -1,5 +1,5 @@
 -- ASARC adjudication: database setup for Supabase.
--- Paste this whole file into Supabase > SQL Editor and run it once.
+-- Paste this whole file into Supabase > SQL Editor and run it once (or apply it as a migration).
 -- It is safe to run again: it only creates what is missing and replaces the functions.
 --
 -- Security model
@@ -197,7 +197,18 @@ grant execute on function judge_login(text, text), scrut_login(text), submit_mar
   scrut_unlock(text, text, text), scrut_set_pin(text, text, text), scrut_reset(text) to anon, authenticated;
 
 -- ---------- First-time scrutineer PIN ----------
--- Change 'CHANGE-ME-123' below to your own scrutineer PIN (6+ digits recommended) before running.
--- It is only set if no scrutineer PIN exists yet. Judges' PINs are set from the app's Setup tab.
-insert into pins(who, pin) values ('__scrut', extensions.crypt('CHANGE-ME-123', extensions.gen_salt('bf')))
-  on conflict (who) do nothing;
+-- The first person to open Scrutineer in the app chooses the scrutineer PIN. This only works
+-- while no scrutineer PIN exists; after that it is changed from Setup (which needs the old PIN).
+create or replace function scrut_init(p_new text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if length(coalesce(p_new, '')) < 6 then return 'too_short'; end if;
+  insert into pins(who, pin) values ('__scrut', crypt(p_new, gen_salt('bf'))) on conflict (who) do nothing;
+  if not found then return 'exists'; end if;
+  return 'ok';
+end $$;
+grant execute on function scrut_init(text) to anon, authenticated;
+
+create or replace function scrut_exists() returns boolean
+language sql security definer set search_path = public as $$ select exists(select 1 from pins where who = '__scrut') $$;
+grant execute on function scrut_exists() to anon, authenticated;

@@ -136,6 +136,8 @@
     if (ok) { C.scrutPin = pin; sessionStorage.setItem('asarc-scrut', pin); await C.loadMarks(); }
     return ok;
   };
+  C.scrutExists = () => rpc('scrut_exists', {});
+  C.scrutInit = async (pin) => { const r = await rpc('scrut_init', { p_new: pin }); if (r === 'ok') { C.scrutPin = pin; sessionStorage.setItem('asarc-scrut', pin); await C.loadMarks(); } return r; };
   C.scrutOut = () => { C.scrutPin = null; sessionStorage.removeItem('asarc-scrut'); };
   C.put = (key, value) => scrut('scrut_put', { p_key: key, p_value: value });
   C.setData = (key, value) => scrut('scrut_data', { p_key: key, p_value: value });
