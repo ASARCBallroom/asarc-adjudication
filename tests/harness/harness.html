@@ -45,6 +45,10 @@ async function run() {
   // scrutineer signs in and loads the sample competition
   D('scrut').querySelector('#sp').value = '9999'; D('scrut').querySelector('#sform').requestSubmit(); await sleep(300);
   check('scrut signed in', !!D('scrut').querySelector('#loadsample'));
+  W('scrut').location.hash = '#scrutineer'; await sleep(150);
+  check('empty competition: scrutineer screen still opens', /No heats loaded yet/.test(D('scrut').body.textContent));
+  check('empty competition: judge screen does not crash', !/went wrong/.test(D('judge').body.textContent));
+  W('scrut').location.hash = '#setup'; await sleep(150);
   click('scrut', '#loadsample'); await sleep(300);
   check('judge tablet sees judges', D('judge').querySelectorAll('[data-pick]').length === 6);
   // judge A signs in with wrong then right PIN

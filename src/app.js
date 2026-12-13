@@ -115,6 +115,7 @@ function viewJudge() {
     </div>`;
   const j = S.judges.find(x => x.id === U.judge);
   const mine = S.heats.filter(h => !h.fromSemi || bibsOf(h).length);
+  if (!mine.length) return noHeats();
   if (U.follow && S.onFloor) U.heat = S.onFloor;
   if (!U.heat || !H(U.heat)) U.heat = (mine.find(h => !(S.submitted[h.no]||{})[j.id]) || mine[0]).no;
   const h = H(U.heat), grp = group(h);
@@ -173,10 +174,13 @@ function tapMark(no, b) {
 }
 
 // ---------- SCRUTINEER ----------
+const noHeats = () => `<div class="card" style="max-width:620px;margin:6vh auto"><h2 class="heatT">No heats loaded yet</h2>
+    <p class="note">${route() === 'judge' ? 'The scrutineer has not loaded the competition yet. This screen will update by itself once they do.' : 'Go to <a href="#setup">Setup</a> to import couples and heats from the Mastersheet, or load the ASARC 2026 sample heats to practise with.'}</p></div>`;
 function viewScrut() {
+  if (!S.heats.length) return noHeats();
   if (!U.sel || !H(U.sel)) U.sel = S.onFloor || S.heats[0].no;
   const h = H(U.sel);
-  return `<p class="sample">Sample heats and couples from ASARC 2026. Use "Fill demo marks" to simulate the judges.</p>
+  return `${CLOUD ? '' : '<p class="sample">Sample heats and couples from ASARC 2026. Use "Fill demo marks" to simulate the judges.</p>'}
   <div class="swrap">
     <div class="card scroll"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Running order</h3>
       <div class="row"><button id="next" class="gold">Next heat on floor</button></div></div>
@@ -389,7 +393,10 @@ function route() { const r = location.hash.slice(1); return views[r] ? r : 'judg
 function render() {
   const r = route(); $('#compName').textContent = S.comp + ' · Adjudication';
   document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + r));
-  $('#app').style.maxWidth = (r === 'scoreboard' || r === 'tracker') ? 'none' : ''; $('#app').style.paddingBottom = (r === 'scoreboard' || r === 'tracker') ? '0' : ''; const y = scrollY; $('#app').innerHTML = needScrut(r) ? viewScrutLogin() : views[r](); scrollTo(0, y);
+  $('#app').style.maxWidth = (r === 'scoreboard' || r === 'tracker') ? 'none' : ''; $('#app').style.paddingBottom = (r === 'scoreboard' || r === 'tracker') ? '0' : ''; const y = scrollY;
+  try { $('#app').innerHTML = needScrut(r) ? viewScrutLogin() : views[r](); }
+  catch (err) { console.error(err); $('#app').innerHTML = `<div class="card"><h3>Something went wrong on this screen</h3><p class="note">${esc(err.message)}</p><p class="note">Try another tab, or reload the page.</p></div>`; }
+  scrollTo(0, y);
   const np = $('#net'); if (np) np.innerHTML = netPill();
   const si = $('#sinit'); if (si) { $('#sp1').focus(); si.onsubmit = async e => { e.preventDefault(); const p1 = $('#sp1').value.trim();
     if (p1.length < 6) return $('#sperr').textContent = 'Use at least 6 digits.';
