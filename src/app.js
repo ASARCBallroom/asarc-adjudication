@@ -280,6 +280,13 @@ function boardMarks(h, x) {
   if (h.dances.length === 1) return `<span class="marks">${chips(h.dances[0])}</span>`;
   return `<span class="marks">${h.dances.map(d => `<span class="dm"><small>${esc(d)} ${E.ord(Math.floor(x.perDance[d]))}${Number.isInteger(x.perDance[d]) ? '' : '='}</small>${chips(d)}</span>`).join('')}</span>`;
 }
+function boardCrosses(h, b, r) {
+  const chips = d => { const n = S.judges.filter(j => (((S.crosses[h.no]||{})[j.id]||{})[d]||{})[b]).length;
+    return S.judges.map((_, i) => i < n ? '<span class="mk x">✕</span>' : '<span class="mk o">·</span>').join(''); };
+  const tot = `<small>${r.tally[b]} of ${S.judges.length * h.dances.length}</small>`;
+  if (h.dances.length === 1) return `<span class="marks"><span class="dm">${chips(h.dances[0])}${tot}</span></span>`;
+  return `<span class="marks">${h.dances.map(d => `<span class="dm"><small>${esc(d)}</small>${chips(d)}</span>`).join('')}${tot}</span>`;
+}
 function onDeck() {
   const cur = S.onFloor ? group(H(S.onFloor)) : [];
   let i = S.onFloor ? S.heats.indexOf(cur[cur.length-1]) + 1 : 0;
@@ -300,9 +307,9 @@ function viewBoard() {
     res = `<small>${pubs.length > 1 ? `Latest results · ${U.sbIdx % pubs.length + 1} of ${pubs.length}` : 'Latest result'}</small>
       <h3>Heat ${esc(h.no)} · ${esc(h.dances.join(', '))}</h3><small>${esc(desc(h))}</small>
       <div class="lst">${r.kind === 'recall'
-        ? `<small style="font-size:20px">Recalled to the final</small>` + S.published[h.no].recalled.map((b,i) => `<div class="it" style="animation-delay:${i*.08}s"><span class="p">✓</span><span class="b">${esc(b)}</span><span>${esc(cname(b))}<span class="marks"><small>${r.tally[b]} of ${S.judges.length * h.dances.length} recall marks</small></span></span><small>${esc(cpl(b).studio)}</small></div>`).join('')
+        ? `<small style="font-size:20px">Recalled to the final</small>` + S.published[h.no].recalled.map((b,i) => `<div class="it" style="animation-delay:${i*.08}s"><span class="p">✓</span><span class="b">${esc(b)}</span><span>${esc(cname(b))}${boardCrosses(h, b, r)}</span><small>${esc(cpl(b).studio)}</small></div>`).join('')
         : r.rows.map((x,i) => `<div class="it ${x.place===1?'first':''}" style="animation-delay:${(r.rows.length-i)*.12}s"><span class="p">${E.ord(x.place)}${x.tied?'=':''}</span><span class="b">${esc(x.bib)}</span><span>${esc(cname(x.bib))}${boardMarks(h, x)}</span><small>${esc(cpl(x.bib).studio)}</small></div>`).join('')}</div>
-      <small class="anon">${r.kind === 'recall' ? 'Recall marks from all judges combined.' : h.dances.length > 1 ? "Each dance's placing, with every judge's marks for that dance in order from best to worst, so no judge can be identified." : "Every judge's placing, shown in order from best to worst so no judge can be identified."}</small>`; }
+      <small class="anon">${r.kind === 'recall' ? 'Each ✕ is one judge recalling the couple, shown without saying which judge.' : h.dances.length > 1 ? "Each dance's placing, with every judge's marks for that dance in order from best to worst, so no judge can be identified." : "Every judge's placing, shown in order from best to worst so no judge can be identified."}</small>`; }
   return `<div class="board solo">
     <div class="brand"><img src="${esc(document.querySelector('header img').src)}" alt="ASARC"><div class="now"><span>Live results</span><h2>${esc(S.comp)}</h2></div></div>
     <div>${res}</div></div>`;
