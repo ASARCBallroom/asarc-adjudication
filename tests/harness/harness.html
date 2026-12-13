@@ -1,0 +1,85 @@
+<!DOCTYPE html><html><head><title>harness</title><style>body{margin:0;display:grid;grid-template-columns:1fr 1fr 1fr}iframe{width:100%;height:900px;border:1px solid #ccc}</style></head><body>
+<iframe id="judge"></iframe><iframe id="scrut"></iframe><iframe id="track"></iframe>
+<script>
+// The parent page is the "database". It mirrors supabase/schema.sql: PIN checks, publish lock, realtime.
+const port = location.port, base = p => `http://127.0.0.1:${p}/tests/harness/device.html`;
+const db = { comp_data: {}, live: {}, marks: {}, pins: { A: '1111', B: '2222', C: '3333', D: '4444', E: '5555', F: '6666', __scrut: '9999' } };
+const off = new Set(); const log = [];
+const frames = ['judge','scrut','track'].map(id => document.getElementById(id));
+const who = w => frames.find(f => f.contentWindow === w)?.id;
+function emit(table, payload) { frames.forEach(f => f.contentWindow.postMessage({ event: { table, payload } }, '*')); }
+function setLive(k, v) { if (v == null) { delete db.live[k]; emit('live', { eventType: 'DELETE', old: { key: k } }); } else { db.live[k] = v; emit('live', { eventType: 'UPDATE', new: { key: k, value: v } }); } }
+const ok = (w, p) => db.pins[w] === p && w !== undefined;
+const rpcs = {
+  judge_login: a => a.p_judge !== '__scrut' && ok(a.p_judge, a.p_pin),
+  scrut_login: a => ok('__scrut', a.p_pin),
+  submit_marks: a => { if (!ok(a.p_judge, a.p_pin)) return 'bad_pin'; if (db.live['pub:' + a.p_heat]) throw 'Heat ' + a.p_heat + ' has already been published.';
+    const k = a.p_heat + '|' + a.p_judge; if (db.marks[k]) return 'already'; db.marks[k] = { heat_no: a.p_heat, judge_id: a.p_judge, payload: a.p_payload }; setLive('sub:' + a.p_heat + ':' + a.p_judge, Date.now()); return 'ok'; },
+  scrut_put: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; setLive(a.p_key, a.p_value); return 'ok'; },
+  scrut_data: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.comp_data[a.p_key] = a.p_value; emit('comp_data', { eventType: 'UPDATE', new: { key: a.p_key, value: a.p_value } }); return 'ok'; },
+  scrut_marks: a => { if (!ok('__scrut', a.p_pin)) throw 'Wrong scrutineer PIN.'; return Object.values(db.marks); },
+  scrut_fill: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.marks[a.p_heat + '|' + a.p_judge] = { heat_no: a.p_heat, judge_id: a.p_judge, payload: a.p_payload }; setLive('sub:' + a.p_heat + ':' + a.p_judge, Date.now()); return 'ok'; },
+  scrut_unlock: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; delete db.marks[a.p_heat + '|' + a.p_judge]; setLive('sub:' + a.p_heat + ':' + a.p_judge, null); setLive('pub:' + a.p_heat, null); return 'ok'; },
+  scrut_set_pin: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.pins[a.p_who] = a.p_new; return 'ok'; },
+  scrut_reset: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.marks = {}; Object.keys(db.live).forEach(k => setLive(k, null)); return 'ok'; },
+};
+addEventListener('message', e => {
+  const m = e.data; if (!m || !m.op) return; const dev = who(e.source);
+  const reply = r => setTimeout(() => e.source.postMessage({ reply: m.id, ...r }, '*'), 5);
+  if (off.has(dev)) return reply({ offline: true });
+  if (m.op === 'select') return reply({ data: Object.entries(db[m.args.t]).map(([key, value]) => ({ key, value })) });
+  try { log.push(dev + ' ' + m.args.fn); reply({ data: rpcs[m.args.fn](m.args.args) }); } catch (err) { reply({ error: String(err) }); }
+});
+// ---- scripted scenario ----
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const D = id => document.getElementById(id).contentWindow.document;
+const W = id => document.getElementById(id).contentWindow;
+const click = (id, sel) => { const el = D(id).querySelector(sel); if (!el) throw new Error(id + ': missing ' + sel); el.click(); };
+const results = [];
+const check = (name, cond) => results.push((cond ? 'PASS ' : 'FAIL ') + name);
+async function run() {
+  frames[1].src = base(+port + 1) + '#setup'; frames[2].src = base(+port + 2) + '#tracker'; frames[0].src = base(+port) + '#judge';
+  await sleep(1500);
+  // scrutineer signs in and loads the sample competition
+  D('scrut').querySelector('#sp').value = '9999'; D('scrut').querySelector('#sform').requestSubmit(); await sleep(300);
+  check('scrut signed in', !!D('scrut').querySelector('#loadsample'));
+  click('scrut', '#loadsample'); await sleep(300);
+  check('judge tablet sees judges', D('judge').querySelectorAll('[data-pick]').length === 6);
+  // judge A signs in with wrong then right PIN
+  click('judge', '[data-pick="A"]'); D('judge').querySelector('#pin').value = '0000'; D('judge').querySelector('#pinf').requestSubmit(); await sleep(200);
+  check('wrong PIN refused', /does not match/.test(D('judge').querySelector('#pinerr').textContent));
+  D('judge').querySelector('#pin').value = '1111'; D('judge').querySelector('#pinf').requestSubmit(); await sleep(200);
+  // scrutineer puts heat 28 on the floor; judge follows the floor
+  W('scrut').location.hash = '#scrutineer'; await sleep(200);
+  click('scrut', 'tr[data-sel="28"]'); await sleep(50); click('scrut', '#floor'); await sleep(300);
+  check('judge follows floor to heat 28', /Heat 28/.test(D('judge').querySelector('.heatT')?.textContent || ''));
+  check('tracker shows 28 on floor', /28/.test(D('track').querySelector('.tr.live')?.textContent || ''));
+  // judge marks while the wifi is down
+  off.add('judge');
+  for (const b of [61, 7, 68, 22, 67]) { click('judge', `[data-mark="${b}"]`); await sleep(20); }
+  click('judge', '#submit'); await sleep(300);
+  check('offline: card kept on tablet', /1 card saved/.test(D('judge').querySelector('#net').textContent));
+  check('offline: scrutineer has not got it', !D('scrut').querySelector('.jd i.y'));
+  W('judge').location.reload(); await sleep(1200);   // tablet reloads while still offline
+  off.delete('judge'); W('judge').dispatchEvent(new Event('online')); await sleep(1500);
+  check('back online: card delivered', !!db.marks['28|A'] && db.marks['28|A'].payload.marks.Waltz['61'] === 1);
+  check('scrutineer sees judge A in', /A/.test([...D('scrut').querySelectorAll('tr[data-sel="28"] .jd i.y')].map(i => i.textContent).join('')));
+  // scrutineer fills the rest and publishes
+  click('scrut', '#demo'); await sleep(400);
+  check('all six in', D('scrut').querySelectorAll('tr[data-sel="28"] .jd i.y').length === 6);
+  click('scrut', '#pub'); await sleep(400);
+  check('tracker drop-in result', /Heat 28/.test(D('track').querySelector('.drop')?.textContent || ''));
+  W('track').location.hash = '#scoreboard'; await sleep(200);
+  check('scoreboard shows result', /Heat 28/.test(D('track').body.textContent));
+  check('public sees marks only after publish', !!db.live['pub:28'].marks.A);
+  // judge cannot resubmit a published heat
+  check('judge card locked', /Submitted/.test(D('judge').body.textContent));
+  // semi -> final flow
+  for (const h of ['36a', '36b']) { click('scrut', `tr[data-sel="${h}"]`); await sleep(50); click('scrut', '#demo'); await sleep(300); const t = D('scrut').querySelector('[data-rn]'); if (t) { t.click(); await sleep(200); } click('scrut', '#pub'); await sleep(300); }
+  click('scrut', 'tr[data-sel="125"]'); await sleep(100);
+  check('final 125 filled from recalls', +D('scrut').querySelector('tr[data-sel="125"] td.n').textContent >= 4);
+  document.title = results.every(r => r.startsWith('PASS')) ? 'ALL PASS' : 'SOME FAIL';
+  document.body.insertAdjacentHTML('afterbegin', '<pre id="out">' + results.join('\n') + '\n' + log.length + ' calls</pre>');
+}
+run().catch(e => { document.title = 'ERR ' + e.message; document.body.insertAdjacentHTML('afterbegin', '<pre id="out">' + results.join('\n') + '\nERR ' + e.stack + '</pre>'); });
+</script></body></html>
