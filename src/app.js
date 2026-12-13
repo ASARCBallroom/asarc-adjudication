@@ -111,7 +111,7 @@ function viewJudge() {
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr));margin:14px 0">
         ${S.judges.map(j => `<button class="cpl" data-pick="${esc(j.id)}" style="min-height:80px"><span class="bib" style="font-size:28px">${esc(j.id)}</span><span class="nm">${esc(j.name)}</span></button>`).join('')}
       </div>
-      <p class="sample">Prototype PINs: 1111 for A, 2222 for B, and so on.</p>
+      ${CLOUD ? "" : `<p class="sample">Prototype PINs: 1111 for A, 2222 for B, and so on.</p>`}
     </div>`;
   const j = S.judges.find(x => x.id === U.judge);
   const mine = S.heats.filter(h => !h.fromSemi || bibsOf(h).length);
