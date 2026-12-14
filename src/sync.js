@@ -153,6 +153,7 @@
     if (error) { if (!C.scrutPin && /Wrong invigilator PIN/.test(error.message)) { C.invigOut(); note('auth'); } throw error; }
     hooks.reports && hooks.reports(data || []);
   };
+  C.invigTold = async (id, told) => { const r = await rpc('invig_told', { p_pin: C.invigPin, p_id: id, p_told: told }); if (r === 'bad_pin') { C.invigOut(); fail('Invigilator PIN was not accepted. Please sign in again.'); note('auth'); } return r; };
   C.reportSet = (id, status, told) => scrut('scrut_report_set', { p_id: id, p_status: status ?? null, p_told: told ?? null });
 
   // ---- scrutineer ----

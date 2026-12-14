@@ -288,3 +288,16 @@ end $$;
 
 grant execute on function invig_login(text), invig_report(text, jsonb), invig_list(text),
   scrut_reports(text), scrut_report_set(text, text, text, text) to anon, authenticated;
+
+-- The invigilator records that a notice was handed to the couple's professional.
+create or replace function invig_told(p_pin text, p_id text, p_told text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not check_pin('__invig', p_pin) then return 'bad_pin'; end if;
+  update reports set told_pro = nullif(left(p_told, 120), ''), told_at = case when coalesce(p_told, '') = '' then null else now() end, updated_at = now()
+  where id = p_id and status in ('warning', 'dq');
+  insert into live(key, value) values ('rv', to_jsonb(floor(extract(epoch from now()) * 1000)))
+    on conflict (key) do update set value = excluded.value, updated_at = now();
+  return 'ok';
+end $$;
+grant execute on function invig_told(text, text, text) to anon, authenticated;

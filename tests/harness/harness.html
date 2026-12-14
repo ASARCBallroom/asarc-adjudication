@@ -15,6 +15,7 @@ const rpcs = {
   invig_login: a => ok('__invig', a.p_pin),
   invig_report: a => { if (!ok('__invig', a.p_pin)) return 'bad_pin'; const r = a.p_report; if (!db.reports[r.id]) db.reports[r.id] = { id: r.id, heat_no: r.heat, bib: +r.bib, dance: r.dance, kind: r.kind, note: r.note, action: r.action, status: r.action === 'warning' ? 'warning' : 'open', by_name: r.by, told_pro: null, told_at: null, created_at: new Date().toISOString() }; setLive('rv', Date.now()); return 'ok'; },
   invig_list: a => { if (!ok('__invig', a.p_pin)) throw 'Wrong invigilator PIN.'; return Object.values(db.reports); },
+  invig_told: a => { if (!ok('__invig', a.p_pin)) return 'bad_pin'; const r = db.reports[a.p_id]; if (r && /warning|dq/.test(r.status)) { r.told_pro = a.p_told; r.told_at = new Date().toISOString(); } setLive('rv', Date.now()); return 'ok'; },
   scrut_reports: a => { if (!ok('__scrut', a.p_pin)) throw 'Wrong scrutineer PIN.'; return Object.values(db.reports); },
   scrut_report_set: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; const r = db.reports[a.p_id]; if (r) { if (a.p_status) r.status = a.p_status; if (a.p_told != null) { r.told_pro = a.p_told || null; r.told_at = a.p_told ? new Date().toISOString() : null; } } setLive('rv', Date.now()); return 'ok'; },
   scrut_login: a => ok('__scrut', a.p_pin),
@@ -121,6 +122,13 @@ async function run() {
   check('remaining marks close up to 1-4', placesOk);
   const told = D('scrut').querySelector('[data-told]'); told.click(); await sleep(400);
   check('professional told recorded', Object.values(db.reports).some(r => r.told_pro));
+
+  // invigilator hands a notice to the professional (for the warning on #22)
+  W('track').location.hash = '#invigilator'; await sleep(300);
+  const nb = [...D('track').querySelectorAll('[data-notice="22"]')][0]; nb.click(); await sleep(100);
+  check('notice shows couple, issue and pro', /Invigilation notice/.test(D('track').querySelector('.notice').textContent) && /Costume or dress/.test(D('track').querySelector('.notice').textContent));
+  D('track').querySelector('#ntold').value = 'Ryan Herbert'; click('track', '#ngiven'); await sleep(800);
+  check('invigilator recorded notice given', Object.values(db.reports).some(r => r.bib === 22 && r.told_pro === 'Ryan Herbert'));
   document.title = results.every(r => r.startsWith('PASS')) ? 'ALL PASS' : 'SOME FAIL';
   document.body.insertAdjacentHTML('afterbegin', '<pre id="out">' + results.join('\n') + '\n' + log.length + ' calls</pre>');
 }

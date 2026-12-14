@@ -293,12 +293,14 @@ function repLine(x, scrut) {
       <b>Heat ${esc(x.heat)} · #${esc(x.bib)} ${esc(cname(x.bib))}</b><span class="pill ${st[1]}">${esc(st[0])}${x.sending ? ' · sending' : ''}</span></div>
     <div class="note">${esc(KINDS[x.kind] || x.kind)}${x.dance ? ' · ' + esc(x.dance) : ''}${x.by ? ' · by ' + esc(x.by) : ''}${x.action === 'dq' && x.status !== 'open' ? ' · DQ was called' : ''}</div>
     ${x.note ? `<div>${esc(x.note)}</div>` : ''}
+    ${!scrut && x.status !== 'dismissed' && !x.sending ? `<div class="row" style="margin-top:6px"><button data-notice="${esc(x.bib)}" style="min-height:36px;font-size:14px;padding:0 12px">Notice for the professional</button></div>` : ''}
     ${x.told ? `<div class="note">Passed to ${esc(x.told)}${x.toldAt ? ' at ' + esc(new Date(x.toldAt).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })) : ''}</div>` : (x.status === 'warning' || x.status === 'dq') ? '<div class="note">Not yet passed to the professional</div>' : ''}
     ${scrut ? `<div class="row" style="margin-top:8px;gap:6px">
       ${x.status === 'open' ? `<button class="pri" data-rset="${esc(x.id)}" data-st="dq">Confirm DQ</button><button data-rset="${esc(x.id)}" data-st="warning">Make it a warning</button>` : ''}
       ${x.status === 'warning' ? `<button data-rset="${esc(x.id)}" data-st="dq">Upgrade to DQ</button>` : ''}
       ${x.status === 'dq' ? `<button data-rset="${esc(x.id)}" data-st="warning">Reverse DQ (keep warning)</button>` : ''}
       ${x.status !== 'dismissed' ? `<button data-rset="${esc(x.id)}" data-st="dismissed">Dismiss</button>` : `<button data-rset="${esc(x.id)}" data-st="${x.action === 'dq' ? 'open' : 'warning'}">Restore</button>`}
+      ${x.status !== 'dismissed' ? `<button data-notice="${esc(x.bib)}">Notice for the professional</button>` : ''}
       ${(x.status === 'warning' || x.status === 'dq') ? `<span class="row" style="gap:6px"><input data-toldin="${esc(x.id)}" value="${esc(x.told || proOf(x.bib))}" aria-label="Professional told" style="width:170px;min-height:40px"><button data-told="${esc(x.id)}">${x.told ? 'Update' : 'Professional told'}</button></span>` : ''}
     </div>` : ''}</div>`;
 }
@@ -348,6 +350,41 @@ function sendReport(no, b, action) {
   else { S.reports.push({ ...rep, status: action === 'warning' ? 'warning' : 'open', at: new Date().toISOString() }); }
   toast(action === 'warning' ? `Warning logged for #${b}.` : `DQ call for #${b} sent to the scrutineer.`);
   commit(`Invigilator: ${action === 'warning' ? 'warning' : 'DQ call'} for #${b} in heat ${no}`);
+}
+
+// Printable notice for a couple's professional: every active warning and DQ for that couple.
+const noticeReps = b => reps().filter(x => x.bib == b && x.status !== 'dismissed').sort((a, c) => String(a.at || '').localeCompare(String(c.at || '')));
+const outcome = x => x.status === 'open' ? 'DQ called, awaiting the competition owner\'s decision' : x.status === 'dq' ? 'Disqualified from this heat' : 'Warning';
+function noticeText(b) {
+  const c = cpl(b), list = noticeReps(b);
+  return [`${S.comp} · Invigilation notice`, `To: ${list.find(x => x.told)?.told || proOf(b)}`, `Couple: #${b} ${c.a} & ${c.b} (${c.studio})`, '',
+    ...list.map(x => { const h = H(x.heat); return `Heat ${x.heat}${h ? ' · ' + desc(h) : ''}${x.dance ? ' · ' + x.dance : ''}\n${KINDS[x.kind] || x.kind}${x.note ? ': ' + x.note : ''}\nOutcome: ${outcome(x)}`; }).join('\n\n').split('\n'),
+    '', 'Please pass this on to your student. This notice is confidential.'].join('\n');
+}
+function openNotice(b) {
+  const c = cpl(b), list = noticeReps(b), who = list.find(x => x.told)?.told || proOf(b), by = [...new Set(list.map(x => x.by).filter(Boolean))].join(', ');
+  const untold = list.filter(x => (x.status === 'warning' || x.status === 'dq') && !x.told).length;
+  $('#modal').innerHTML = `<div class="modal noticewrap"><div class="notice">
+    <div class="nhead"><img src="${esc(document.querySelector('header img').src)}" alt="ASARC"><div><small>Invigilation notice</small><h2>${esc(S.comp)}</h2></div></div>
+    <table class="nmeta"><tr><th>To</th><td>${esc(who || '')}</td></tr><tr><th>Couple</th><td>#${esc(b)} ${esc(c.a)} &amp; ${esc(c.b)}</td></tr><tr><th>Studio</th><td>${esc(c.studio)}</td></tr><tr><th>Date</th><td>${esc(new Date().toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</td></tr></table>
+    ${list.map(x => { const h = H(x.heat); return `<div class="nitem ${x.status}"><div class="row" style="justify-content:space-between"><b>Heat ${esc(x.heat)}${x.dance ? ' · ' + esc(x.dance) : ''}</b><span class="nout">${esc(outcome(x))}</span></div>
+      <div class="note">${h ? esc(desc(h)) + ' · ' + esc(h.dances.join(', ')) + ' · ' + esc(h.day) + ' ' + esc(h.time) : ''}</div>
+      <div><b>${esc(KINDS[x.kind] || x.kind)}</b>${x.note ? ': ' + esc(x.note) : ''}</div></div>`; }).join('') || '<p>No active reports for this couple.</p>'}
+    <p class="note" style="margin-top:14px">Please pass this on to your student. This notice is confidential to the couple, their professional and the competition organisers.${by ? ' Invigilator: ' + esc(by) + '.' : ''}</p>
+    <div class="nsign"><span>Received by</span><span>Signature</span><span>Time</span></div>
+    <div class="row noprint" style="margin-top:16px;gap:8px">
+      <button class="pri" id="nprint">Print</button><button id="ncopy" data-b="${esc(b)}">Copy as text</button>
+      ${untold ? `<span class="row" style="gap:6px"><input id="ntold" value="${esc(who || '')}" aria-label="Professional" style="width:190px;min-height:44px"><button class="gold" id="ngiven" data-b="${esc(b)}">Mark as given</button></span>` : `<span class="note">${list.some(x => x.told) ? 'Given to ' + esc(list.find(x => x.told).told) + '.' : ''}</span>`}
+      <button id="nclose">Close</button></div>
+  </div></div>`;
+}
+function markGiven(b, who) {
+  noticeReps(b).filter(x => (x.status === 'warning' || x.status === 'dq') && !x.told).forEach(x => {
+    x.told = who; x.toldAt = new Date().toISOString();
+    if (CLOUD) (C.scrutPin ? C.reportSet(x.id, null, who) : C.invigTold(x.id, who)).catch(() => {});
+  });
+  if (CLOUD) setTimeout(() => C.loadReports().then(render).catch(() => {}), 600);
+  commit(`Notice for #${b} given to ${who}`);
 }
 // Scrutineer decision on a report. If the heat is already published, the published result is updated to match.
 function setReport(id, status, told) {
@@ -569,6 +606,11 @@ document.addEventListener('click', e => {
   if (t.id === 'icancel') { $('#modal').innerHTML = ''; return; }
   if (t.id === 'iout') { if (CLOUD) C.invigOut(); U.invig = false; return render(); }
   if (d.rset) return setReport(d.rset, d.st);
+  if (d.notice) return openNotice(d.notice);
+  if (t.id === 'nprint') { document.body.classList.add('printing-notice'); window.print(); setTimeout(() => document.body.classList.remove('printing-notice'), 500); return; }
+  if (t.id === 'ncopy') { navigator.clipboard?.writeText(noticeText(d.b)).then(() => { t.textContent = 'Copied'; }, () => { t.textContent = 'Copy blocked'; }); return; }
+  if (t.id === 'ngiven') { const v = $('#ntold').value.trim(); if (!v) return toast('Type the name of the professional.'); $('#modal').innerHTML = ''; markGiven(d.b, v); return openNotice(d.b); }
+  if (t.id === 'nclose') { $('#modal').innerHTML = ''; return; }
   if (d.told) { const v = (document.querySelector(`[data-toldin="${CSS.escape(d.told)}"]`) || {}).value || ''; if (!v.trim()) return toast('Type the name of the professional you told.'); return setReport(d.told, null, v.trim()); }
   if (t.id === 'ipinset') { const v = $('#ipin').value.trim(); if (v.length < 4) return toast('Use at least 4 digits.'); C.setPin('__invig', v).then(r => { if (r === 'ok') { $('#ipin').value = ''; toast('Invigilator PIN set.'); } }).catch(() => {}); return; }
   if (t.id === 'out') { U.judge = null; U.pin = null; saveU(); return render(); }
