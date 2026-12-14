@@ -9,7 +9,8 @@ const CLOUD = !!C;
 const JUDGES = [
   {id:'A',name:'Genna Flanagan',pin:'1111'},{id:'B',name:'Robert Cuddy',pin:'2222'},{id:'C',name:'Rommel Olson',pin:'3333'},
   {id:'D',name:'Quintin James',pin:'4444'},{id:'E',name:'Lauren Choukri',pin:'5555'},{id:'F',name:'Sue Gillingham',pin:'6666'}];
-const blank = () => ({ comp:'ASARC', judges:[], couples:[], heats:[], marks:{}, crosses:{}, submitted:{}, onFloor:null, published:{}, recallN:{}, log:[] });
+const INVIG_DEMO_PIN = '7777';
+const blank = () => ({ comp:'ASARC', judges:[], couples:[], heats:[], marks:{}, crosses:{}, submitted:{}, onFloor:null, published:{}, recallN:{}, reports:[], log:[] });
 const fresh = () => ({ ...blank(), comp:'ASARC 2027', judges:JUDGES.map(j=>({...j})), couples:SAMPLE.couples, heats:SAMPLE.heats });
 let S;
 const DRAFT = () => 'asarc-draft-' + (U && U.judge || '');
@@ -42,7 +43,7 @@ function applyLive(key, v) {
   const [kind, heat, judge] = key.split(':');
   if (kind === 'pub') {
     if (v == null) { delete S.published[heat]; return; }
-    S.published[heat] = { ts: v.ts, ...(v.recalled ? { recalled: v.recalled } : {}) };
+    S.published[heat] = { ts: v.ts, ...(v.recalled ? { recalled: v.recalled } : {}), dq: v.dq || [] };
     if (!(CLOUD && C.scrutPin)) { if (v.marks) S.marks[heat] = v.marks; if (v.crosses) S.crosses[heat] = v.crosses; }
   } else if (kind === 'rn') { if (v == null) delete S.recallN[heat]; else S.recallN[heat] = v; }
   else if (kind === 'sub') { if (v == null) { if (S.submitted[heat]) delete S.submitted[heat][judge]; } else (S.submitted[heat] ??= {})[judge] = v; }
@@ -86,10 +87,26 @@ const recallWanted = h => S.recallN[h.no] ?? (() => { const f = finalOf(h); if (
 const doneBy = no => Object.keys(S.submitted[no] || {});
 const allIn = no => jIds().every(j => (S.submitted[no]||{})[j]);
 const group = h => h.fs ? S.heats.filter(x => x.fs === h.fs) : [h];
+// ---------- invigilation ----------
+const reps = () => S.reports || [];
+const repsFor = no => reps().filter(x => x.heat == no && x.status !== 'dismissed');
+const openFor = no => reps().filter(x => x.heat == no && x.status === 'open');
+// Couples disqualified from a heat: once published, the published list; before that, confirmed DQs.
+const dqOf = h => S.published[h.no] ? (S.published[h.no].dq || []) : [...new Set(reps().filter(x => x.heat == h.no && x.status === 'dq').map(x => +x.bib))];
+// Judges' marks with any disqualified couple taken out and the remaining places closed up (3rd becomes 2nd, and so on).
+function marksFor(h) {
+  const m = S.marks[h.no] || {}, dq = dqOf(h);
+  if (!dq.length) return m;
+  const out = {};
+  for (const j in m) { out[j] = {}; for (const d in m[j]) {
+    const keep = Object.entries(m[j][d]).filter(([b]) => !dq.includes(+b)).sort((a, b) => a[1] - b[1]);
+    out[j][d] = {}; keep.forEach(([b], i) => out[j][d][b] = i + 1); } }
+  return out;
+}
 function compute(h) {
-  const bibs = bibsOf(h), J = jIds();
-  if (isSemi(h)) return { kind:'recall', ...E.recall(bibs, J, h.dances, S.crosses[h.no]||{}, recallWanted(h)) };
-  return { kind:'final', ...(h.dances.length > 1 ? E.multi : E.final)(bibs, J, h.dances, S.marks[h.no]||{}) };
+  const dq = dqOf(h), bibs = bibsOf(h).filter(b => !dq.includes(+b)), J = jIds();
+  if (isSemi(h)) return { kind:'recall', dq, ...E.recall(bibs, J, h.dances, S.crosses[h.no]||{}, Math.min(recallWanted(h), bibs.length)) };
+  return { kind:'final', dq, ...(h.dances.length > 1 ? E.multi : E.final)(bibs, J, h.dances, marksFor(h)) };
 }
 function status(h) {
   if (S.published[h.no]) return ['Published','ok'];
@@ -181,6 +198,7 @@ function viewScrut() {
   if (!U.sel || !H(U.sel)) U.sel = S.onFloor || S.heats[0].no;
   const h = H(U.sel);
   return `${CLOUD ? '' : '<p class="sample">Sample heats and couples from ASARC 2026. Use "Fill demo marks" to simulate the judges.</p>'}
+  ${invigSummary()}
   <div class="swrap">
     <div class="card scroll"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Running order</h3>
       <div class="row"><button id="next" class="gold">Next heat on floor</button></div></div>
@@ -190,10 +208,18 @@ function viewScrut() {
         <td>${esc(x.dances.join(', '))}<div class="note">${esc(desc(x))}${isSemi(x)?' · semi':''}${x.fromSemi?' · final':''}</div></td>
         <td class="n">${bibsOf(x).length || '–'}</td>
         <td><div class="jd">${S.judges.map(j => `<i class="${sub[j.id]?'y':''}">${esc(j.id)}</i>`).join('')}</div></td>
-        <td><span class="pill ${st[1]}">${esc(st[0])}</span></td></tr>`; }).join('')}
+        <td><span class="pill ${st[1]}">${esc(st[0])}</span>${repsFor(x.no).length ? ` <span class="pill ${openFor(x.no).length ? 'bad' : 'warn'}" title="Invigilator reports">⚑ ${repsFor(x.no).length}</span>` : ''}</td></tr>`; }).join('')}
       </tbody></table></div>
     <div class="card">${scrutDetail(h)}</div>
   </div>`;
+}
+function invigSummary() {
+  const todo = reps().filter(x => x.status === 'open' || ((x.status === 'warning' || x.status === 'dq') && !x.told));
+  if (!todo.length) return '';
+  const open = todo.filter(x => x.status === 'open').length;
+  return `<div class="card" style="margin-bottom:20px;border-color:${open ? '#b3261e' : 'var(--gold)'}"><h3>Invigilation</h3>
+    <p class="note">${open ? `${open} DQ call${open > 1 ? 's' : ''} waiting for your decision. ` : ''}${todo.length - open ? `${todo.length - open} decision${todo.length - open > 1 ? 's' : ''} not yet passed to the professional.` : ''}</p>
+    <div class="row" style="gap:6px">${todo.map(x => `<button data-sel="${esc(x.heat)}">Heat ${esc(x.heat)} · #${esc(x.bib)} · ${esc((ST[x.status] || [''])[0])}</button>`).join('')}</div></div>`;
 }
 function scrutDetail(h) {
   const bibs = bibsOf(h), sub = S.submitted[h.no]||{}, pub = S.published[h.no];
@@ -219,19 +245,22 @@ function scrutDetail(h) {
     <div class="row" style="margin:12px 0">
       ${onFloor ? '' : `<button id="floor" class="gold">Put on the floor</button>`}
       ${missing.length && !pub ? `<button id="demo">Fill demo marks</button>` : ''}
-      ${pub ? `<button id="unpub">Withdraw result</button>` : `<button id="pub" class="pri" ${allIn(h.no)?'':'disabled'}>Publish ${isSemi(h)?'recalls':'result'}</button>`}
+      ${pub ? `<button id="unpub">Withdraw result</button>` : `<button id="pub" class="pri" ${allIn(h.no) && !openFor(h.no).length ?'':'disabled'}>Publish ${isSemi(h)?'recalls':'result'}</button>`}
     </div>
+    ${openFor(h.no).length && !pub ? '<p class="note" style="color:#b3261e">Decide the invigilator\'s DQ call below before publishing.</p>' : ''}
+    ${r.dq.length ? `<p class="note"><b>Disqualified from this heat:</b> ${r.dq.map(b => '#' + esc(b) + ' ' + esc(cname(b))).join(', ')}. They are left out of the result${r.kind === 'final' ? ', and the other couples\' marks close up' : ''}.</p>` : ''}
     <p class="note">${missing.length ? `Waiting on ${missing.map(j => esc(j.id + ' ' + first(j.name))).join(', ')}.` : 'All judges have submitted.'}
       ${Object.keys(sub).length ? ` Unlock a judge's card to let them correct it: ${Object.keys(sub).map(id => `<button data-unlock="${esc(id)}" style="min-height:32px;padding:0 10px">${esc(id)}</button>`).join(' ')}` : ''}</p>
     ${Object.keys(sub).length ? body : '<p class="note">Marks appear here as each judge submits.</p>'}
+    ${reps().filter(x => x.heat == h.no).length ? `<h3 style="margin-top:18px">Invigilator reports</h3>${reps().filter(x => x.heat == h.no).map(x => repLine(x, true)).join('')}` : ''}
     <details style="margin-top:14px"><summary class="note">Activity log</summary>${S.log.slice(0,15).map(l => `<p class="note">${esc(l.t)} · ${esc(l.msg)}</p>`).join('')}</details>`;
 }
 function resultTable(h, r, full) {
   const multi = h.dances.length > 1;
   return `<div class="scroll"><table><thead><tr><th>Place</th><th>Bib</th><th>Couple</th>${multi ? h.dances.map(d => `<th class="n">${esc(d)}</th>`).join('') : S.judges.map(j=>`<th class="n">${esc(j.id)}</th>`).join('')}<th class="n">${multi?'Placings':'Total'}</th></tr></thead><tbody>
   ${r.rows.map(x => `<tr><td class="place">${E.ord(x.place)}${x.tied?'=':''}</td><td><b>${esc(x.bib)}</b></td><td>${esc(cname(x.bib))}${full?`<div class="note">${esc(cpl(x.bib).studio)}</div>`:''}</td>
-    ${multi ? h.dances.map(d => `<td class="n">${esc(x.perDance[d])}${full?`<div class="note">${S.judges.map(j => (((S.marks[h.no]||{})[j.id]||{})[d]||{})[x.bib] ?? '·').join(' ')}</div>`:''}</td>`).join('')
-      : S.judges.map(j => { const v = (((S.marks[h.no]||{})[j.id]||{})[h.dances[0]]||{})[x.bib]; return `<td class="n">${v ? `<span class="mk" style="${pcs(v)}">${esc(v)}</span>` : '·'}</td>`; }).join('')}
+    ${multi ? h.dances.map(d => `<td class="n">${esc(x.perDance[d])}${full?`<div class="note">${S.judges.map(j => (((marksFor(h))[j.id]||{})[d]||{})[x.bib] ?? '·').join(' ')}</div>`:''}</td>`).join('')
+      : S.judges.map(j => { const v = (((marksFor(h))[j.id]||{})[h.dances[0]]||{})[x.bib]; return `<td class="n">${v ? `<span class="mk" style="${pcs(v)}">${esc(v)}</span>` : '·'}</td>`; }).join('')}
     <td class="n"><b>${esc(x.total)}</b>${x.skated?'<div class="note">skating</div>':''}</td></tr>`).join('')}
   </tbody></table></div>`;
 }
@@ -248,6 +277,91 @@ function demoFill(h) {
     (S.submitted[h.no] ??= {})[j.id] = Date.now();
   });
   return filled;
+}
+
+
+// ---------- INVIGILATOR ----------
+const KINDS = { syllabus:'Figure above level', lift:'Lift or banned move', costume:'Costume or dress', eligibility:'Eligibility (level, partner, bib)', conduct:'Conduct', other:'Other' };
+const ST = { open:['DQ called · awaiting decision','bad'], warning:['Warning','warn'], dq:['Disqualified','bad'], dismissed:['Dismissed',''] };
+const proOf = b => { const c = cpl(b); return c.cat === 'PRO/AM' && c.b ? c.b : c.studio ? c.studio + ' teacher' : ''; };
+const invigIn = () => CLOUD ? !!C.invigPin : !!U.invig;
+const coupleReps = b => reps().filter(x => x.bib == b && x.status !== 'dismissed');
+const allReps = () => { const p = CLOUD ? C.pendingReports().filter(x => !reps().some(y => y.id === x.id)).map(x => ({ ...x, status: x.action === 'warning' ? 'warning' : 'open', sending: true })) : []; return reps().concat(p); };
+function repLine(x, scrut) {
+  const st = ST[x.status] || ['', ''];
+  return `<div class="rep ${x.status}"><div class="row" style="justify-content:space-between;gap:6px">
+      <b>Heat ${esc(x.heat)} · #${esc(x.bib)} ${esc(cname(x.bib))}</b><span class="pill ${st[1]}">${esc(st[0])}${x.sending ? ' · sending' : ''}</span></div>
+    <div class="note">${esc(KINDS[x.kind] || x.kind)}${x.dance ? ' · ' + esc(x.dance) : ''}${x.by ? ' · by ' + esc(x.by) : ''}${x.action === 'dq' && x.status !== 'open' ? ' · DQ was called' : ''}</div>
+    ${x.note ? `<div>${esc(x.note)}</div>` : ''}
+    ${x.told ? `<div class="note">Passed to ${esc(x.told)}${x.toldAt ? ' at ' + esc(new Date(x.toldAt).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })) : ''}</div>` : (x.status === 'warning' || x.status === 'dq') ? '<div class="note">Not yet passed to the professional</div>' : ''}
+    ${scrut ? `<div class="row" style="margin-top:8px;gap:6px">
+      ${x.status === 'open' ? `<button class="pri" data-rset="${esc(x.id)}" data-st="dq">Confirm DQ</button><button data-rset="${esc(x.id)}" data-st="warning">Make it a warning</button>` : ''}
+      ${x.status === 'warning' ? `<button data-rset="${esc(x.id)}" data-st="dq">Upgrade to DQ</button>` : ''}
+      ${x.status === 'dq' ? `<button data-rset="${esc(x.id)}" data-st="warning">Reverse DQ (keep warning)</button>` : ''}
+      ${x.status !== 'dismissed' ? `<button data-rset="${esc(x.id)}" data-st="dismissed">Dismiss</button>` : `<button data-rset="${esc(x.id)}" data-st="${x.action === 'dq' ? 'open' : 'warning'}">Restore</button>`}
+      ${(x.status === 'warning' || x.status === 'dq') ? `<span class="row" style="gap:6px"><input data-toldin="${esc(x.id)}" value="${esc(x.told || proOf(x.bib))}" aria-label="Professional told" style="width:170px;min-height:40px"><button data-told="${esc(x.id)}">${x.told ? 'Update' : 'Professional told'}</button></span>` : ''}
+    </div>` : ''}</div>`;
+}
+function viewInvig() {
+  if (!invigIn()) return `<div class="card" style="max-width:460px;margin:6vh auto"><h2 class="heatT">Invigilator sign in</h2>
+    <p class="note">Reports stay internal: only the scrutineer and competition owner see them.</p>
+    <form id="iform"><label for="iname">Your name</label><input id="iname" value="${esc(localStorage.getItem('asarc-iname') || '')}" style="width:100%;margin-bottom:10px" autocomplete="name">
+    <label for="ip">Invigilator PIN</label><input id="ip" type="password" inputmode="numeric" autocomplete="current-password" style="width:100%;font-size:24px;text-align:center">
+    <p id="iperr" class="note" style="color:#b3261e"></p><button class="pri" type="submit">Sign in</button></form>
+    ${CLOUD ? '' : `<p class="sample">Demo invigilator PIN: ${INVIG_DEMO_PIN}</p>`}</div>`;
+  if (!S.heats.length) return noHeats();
+  if (U.ifollow !== false && S.onFloor) U.iheat = S.onFloor;
+  if (!U.iheat || !H(U.iheat)) U.iheat = S.onFloor || S.heats[0].no;
+  const g = group(H(U.iheat)), list = allReps().slice().reverse();
+  const groups = []; S.heats.forEach(h => { const x = group(h); if (x[0] === h) groups.push(x); });
+  return `<div class="jwrap iwrap"><div>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Invigilator${localStorage.getItem('asarc-iname') ? ' · ' + esc(localStorage.getItem('asarc-iname')) : ''}</b><button id="iout">Sign out</button></div>
+      <label class="row" style="font-weight:500;margin-bottom:10px"><input type="checkbox" id="ifollow" ${U.ifollow !== false ? 'checked' : ''} style="min-height:auto;width:20px;height:20px"> Follow the floor</label>
+      <label for="iheat">Heat</label><select id="iheat" style="width:100%">${groups.map(x => `<option value="${esc(x[0].no)}" ${x.includes(g[0]) ? 'selected' : ''}>Heat ${esc(x.map(y => y.no).join(' + '))} · ${esc(x[0].dances.join(', '))}</option>`).join('')}</select>
+      <h3 style="margin-top:20px">Reports</h3>${list.length ? list.map(x => repLine(x, false)).join('') : '<p class="note">None yet.</p>'}
+    </div>
+    <div class="card">${g.map(h => { const bibs = bibsOf(h), dq = dqOf(h);
+      return `<span class="pill ${S.onFloor && g.some(y => y.no == S.onFloor) ? 'live' : ''}">${esc(h.day)} ${esc(h.time)}${S.onFloor && g.some(y => y.no == S.onFloor) ? ' · on the floor' : ''}</span>
+      <h2 class="heatT" style="margin-top:8px">Heat ${esc(h.no)}${isSemi(h) ? ' · Semi' : ''}</h2><div class="note">${esc(desc(h))} · ${esc(h.dances.join(', '))}</div>
+      <p class="note">Tap a couple to report an issue.</p>
+      <div class="grid">${bibs.length ? bibs.map(b => { const n = coupleReps(b).length, here = repsFor(h.no).filter(x => x.bib == b);
+        return `<button class="cpl ${here.length ? 'flag' : ''}" data-ibib="${esc(b)}" data-ih="${esc(h.no)}">${n ? `<span class="rk ${dq.includes(+b) ? 'dq' : 'wn'}">${dq.includes(+b) ? 'DQ' : '⚠' + (n > 1 ? n : '')}</span>` : ''}<span class="bib">${esc(b)}</span><span class="nm">${esc(cname(b))}</span><span class="nm">${esc(cpl(b).studio)}</span></button>`; }).join('') : '<p class="note">Couples come from the recalls.</p>'}</div>`; }).join('<hr style="border:0;border-top:2px dashed var(--line);margin:20px 0">')}
+    </div></div>`;
+}
+function invigModal(no, b) {
+  const h = H(no), prev = coupleReps(b);
+  U.ik = U.ik || 'syllabus';
+  $('#modal').innerHTML = `<div class="modal"><div style="max-width:520px;max-height:92vh;overflow:auto">
+    <h3>#${esc(b)} ${esc(cname(b))}</h3><p class="note">${esc(cpl(b).studio)} · Heat ${esc(no)} · ${esc(desc(h))}</p>
+    ${prev.length ? `<div class="tie" style="margin:10px 0"><b>Already on record:</b>${prev.map(x => `<div class="note">Heat ${esc(x.heat)} · ${esc(KINDS[x.kind] || x.kind)} · ${esc((ST[x.status] || [''])[0])}</div>`).join('')}</div>` : ''}
+    <div class="tabs" role="group" aria-label="Issue">${Object.entries(KINDS).map(([k, v]) => `<button type="button" data-ik="${k}" aria-pressed="${U.ik === k}">${esc(v)}</button>`).join('')}</div>
+    ${h.dances.length > 1 ? `<label for="idance">Dance</label><select id="idance" style="width:100%;margin-bottom:10px"><option value="">All / not specific</option>${h.dances.map(d => `<option>${esc(d)}</option>`).join('')}</select>` : ''}
+    <label for="inote">What happened</label><textarea id="inote" style="min-height:90px;font:inherit" placeholder="e.g. Silver figure (Continuous Fallaway) in a Bronze heat"></textarea>
+    <div class="row" style="margin-top:12px"><button class="gold" data-iact="warning" data-ih="${esc(no)}" data-ib="${esc(b)}">Log warning</button><button class="pri" data-iact="dq" data-ih="${esc(no)}" data-ib="${esc(b)}">Call DQ</button><button type="button" id="icancel">Cancel</button></div>
+    <p class="note">A warning counts straight away. A DQ call goes to the scrutineer and competition owner to confirm before it changes the result.</p></div></div>`;
+}
+function sendReport(no, b, action) {
+  const rep = { id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)), heat: no, bib: +b,
+    dance: ($('#idance') || {}).value || '', kind: U.ik || 'other', note: $('#inote').value.trim(), action, by: localStorage.getItem('asarc-iname') || '' };
+  $('#modal').innerHTML = '';
+  if (CLOUD) C.report(rep);
+  else { S.reports.push({ ...rep, status: action === 'warning' ? 'warning' : 'open', at: new Date().toISOString() }); }
+  toast(action === 'warning' ? `Warning logged for #${b}.` : `DQ call for #${b} sent to the scrutineer.`);
+  commit(`Invigilator: ${action === 'warning' ? 'warning' : 'DQ call'} for #${b} in heat ${no}`);
+}
+// Scrutineer decision on a report. If the heat is already published, the published result is updated to match.
+function setReport(id, status, told) {
+  const x = reps().find(y => y.id === id); if (!x) return;
+  if (status) x.status = status;
+  if (told != null) { x.told = told || null; x.toldAt = told ? new Date().toISOString() : null; }
+  if (CLOUD) C.reportSet(id, status, told).then(() => C.loadReports()).catch(() => {});
+  const h = H(x.heat);
+  if (status && h && S.published[h.no]) {
+    const dq = [...new Set(reps().filter(y => y.heat == h.no && y.status === 'dq').map(y => +y.bib))];
+    S.published[h.no].dq = dq; const r = compute(h);
+    put('pub:' + h.no, { ts: S.published[h.no].ts, dq, ...(r.kind === 'recall' ? { recalled: r.recalled.slice(), crosses: S.crosses[h.no] || {} } : { marks: S.marks[h.no] || {} }) });
+  }
+  commit(status ? `Heat ${x.heat} #${x.bib}: ${(ST[status] || [status])[0]}` : `Heat ${x.heat} #${x.bib}: passed to ${told}`);
 }
 
 // ---------- RESULTS ----------
@@ -275,7 +389,7 @@ function resultsText() {
 // ---------- SCOREBOARD ----------
 // Judges' marks for one couple, sorted so no mark can be traced to a judge.
 function boardMarks(h, x) {
-  const chips = d => S.judges.map(j => (((S.marks[h.no]||{})[j.id]||{})[d]||{})[x.bib]).filter(v => v != null).sort((p, q) => p - q)
+  const chips = d => S.judges.map(j => (((marksFor(h))[j.id]||{})[d]||{})[x.bib]).filter(v => v != null).sort((p, q) => p - q)
     .map(v => `<span class="mk" style="${pcs(v)}">${esc(v)}</span>`).join('');
   if (h.dances.length === 1) return `<span class="marks">${chips(h.dances[0])}</span>`;
   return `<span class="marks">${h.dances.map(d => `<span class="dm"><small>${esc(d)} ${E.ord(Math.floor(x.perDance[d]))}${Number.isInteger(x.perDance[d]) ? '' : '='}</small>${chips(d)}</span>`).join('')}</span>`;
@@ -354,6 +468,7 @@ function viewSetup() {
     ${S.judges.map((j,i) => `<div class="row" style="margin:6px 0"><input data-j="${i}" data-f="id" value="${esc(j.id)}" style="width:56px" aria-label="Letter"><input data-j="${i}" data-f="name" value="${esc(j.name)}" style="flex:1" aria-label="Name"><input data-j="${i}" data-f="pin" value="${CLOUD ? '' : esc(j.pin)}" placeholder="${CLOUD ? 'New PIN' : ''}" inputmode="numeric" style="width:110px" aria-label="PIN"><button data-jdel="${i}">Remove</button></div>`).join('')}
     <button id="jadd" style="margin-top:6px">Add adjudicator</button>
     ${CLOUD ? `<h3 style="margin-top:22px">Scrutineer PIN</h3><p class="note">Change the PIN used for the Scrutineer and Setup tabs.</p><div class="row"><input id="spin" inputmode="numeric" placeholder="New scrutineer PIN" style="width:200px"><button id="spinset">Change PIN</button></div>` : ''}
+    <h3 style="margin-top:22px">Invigilator PIN</h3>${CLOUD ? `<p class="note">The PIN for the Invigilator tab. Share it only with your invigilator.</p><div class="row"><input id="ipin" inputmode="numeric" placeholder="New invigilator PIN" style="width:200px"><button id="ipinset">Set PIN</button></div>` : `<p class="note">Demo invigilator PIN: ${INVIG_DEMO_PIN}</p>`}
     <h3 style="margin-top:22px">Start over</h3><p class="note">${CLOUD ? 'Clears every mark and result on every device. Couples, heats and judges stay.' : 'Clears every mark and result and reloads the sample heats.'}</p><button id="reset">${CLOUD ? 'Clear all marks and results' : 'Reset prototype'}</button>
     ${CLOUD && !S.heats.length ? `<p class="note" style="margin-top:12px">No heats yet. Load the ASARC 2026 sample to practise with: <button id="loadsample">Load sample heats</button></p>` : ''}</div>
   <div class="card"><h3>Import from the Mastersheet</h3>
@@ -376,7 +491,7 @@ function doImport() {
   commit(`Imported ${c.length} couples, ${h.length} heats`);
 }
 function clearAll() {
-  S.marks = {}; S.crosses = {}; S.submitted = {}; S.published = {}; S.onFloor = null; S.recallN = {};
+  S.marks = {}; S.crosses = {}; S.submitted = {}; S.published = {}; S.onFloor = null; S.recallN = {}; S.reports = [];
   if (CLOUD) C.reset().catch(() => {});
 }
 
@@ -398,12 +513,12 @@ const needScrut = r => CLOUD && !C.scrutPin && (r === 'scrutineer' || r === 'set
 function netPill() {
   if (!CLOUD) return '<span class="net">Demo mode · this device only</span>';
   const n = C.pending();
-  if (n) return `<span class="net warn">${n} card${n>1?'s':''} saved on this tablet, sending when connected</span>`;
+  if (n) { const w = C.pendingReports().length === n ? 'report' : 'card'; return `<span class="net warn">${n} ${w}${n>1?'s':''} saved on this tablet, sending when connected</span>`; }
   return C.connected && C.synced ? '<span class="net ok">Live</span>' : '<span class="net warn">Offline · reconnecting…</span>';
 }
 
 // ---------- render & events ----------
-const views = {judge:viewJudge, scrutineer:viewScrut, results:viewResults, tracker:viewTracker, scoreboard:viewBoard, setup:viewSetup};
+const views = {judge:viewJudge, invigilator:viewInvig, scrutineer:viewScrut, results:viewResults, tracker:viewTracker, scoreboard:viewBoard, setup:viewSetup};
 function route() { const r = location.hash.slice(1); return views[r] ? r : 'judge'; }
 function render() {
   const r = route(); $('#compName').textContent = S.comp + ' · Adjudication';
@@ -418,6 +533,14 @@ function render() {
     if (p1 !== $('#sp2').value.trim()) return $('#sperr').textContent = 'The two PINs do not match.';
     try { const r = await C.scrutInit(p1); if (r === 'ok') { U.scrutNew = false; toast('Scrutineer PIN set.'); render(); } else { U.scrutNew = false; render(); toast('A scrutineer PIN already exists. Sign in with it.'); } }
     catch (err) { $('#sperr').textContent = err.message; } }; }
+  const ifm = $('#iform'); if (ifm) { if (!$('#iname').value) $('#iname').focus(); else $('#ip').focus(); ifm.onsubmit = async e => { e.preventDefault();
+    const nm = $('#iname').value.trim(), pin = $('#ip').value.trim();
+    if (!nm) return $('#iperr').textContent = 'Add your name, so the scrutineer knows who made each report.';
+    try { localStorage.setItem('asarc-iname', nm); } catch(e) {}
+    if (!CLOUD) { if (pin === INVIG_DEMO_PIN) { U.invig = true; return render(); } return $('#iperr').textContent = 'That PIN does not match.'; }
+    $('#iperr').textContent = 'Checking…';
+    try { if (await C.invigLogin(pin)) render(); else $('#iperr').textContent = 'That PIN does not match.'; }
+    catch (err) { $('#iperr').textContent = /fetch|network/i.test(err.message) ? 'No connection. Check the wifi and try again.' : err.message; } }; }
   const sf = $('#sform'); if (sf) { $('#sp').focus(); sf.onsubmit = async e => { e.preventDefault(); $('#sperr').textContent = 'Checking…';
     try { if (await C.scrutLogin($('#sp').value)) render(); else $('#sperr').textContent = 'That PIN does not match.'; }
     catch (err) { $('#sperr').textContent = /fetch|network/i.test(err.message) ? 'No connection. Check the wifi and try again.' : err.message; } }; }
@@ -440,6 +563,14 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,tr[data-sel]'); if (!t) return;
   const d = t.dataset;
   if (d.pick) return pinModal(d.pick);
+  if (d.ibib) return invigModal(d.ih, d.ibib);
+  if (d.ik) { U.ik = d.ik; document.querySelectorAll('[data-ik]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ik === d.ik)); return; }
+  if (d.iact) return sendReport(d.ih, d.ib, d.iact);
+  if (t.id === 'icancel') { $('#modal').innerHTML = ''; return; }
+  if (t.id === 'iout') { if (CLOUD) C.invigOut(); U.invig = false; return render(); }
+  if (d.rset) return setReport(d.rset, d.st);
+  if (d.told) { const v = (document.querySelector(`[data-toldin="${CSS.escape(d.told)}"]`) || {}).value || ''; if (!v.trim()) return toast('Type the name of the professional you told.'); return setReport(d.told, null, v.trim()); }
+  if (t.id === 'ipinset') { const v = $('#ipin').value.trim(); if (v.length < 4) return toast('Use at least 4 digits.'); C.setPin('__invig', v).then(r => { if (r === 'ok') { $('#ipin').value = ''; toast('Invigilator PIN set.'); } }).catch(() => {}); return; }
   if (t.id === 'out') { U.judge = null; U.pin = null; saveU(); return render(); }
   if (t.id === 'sout') { C.scrutOut(); return render(); }
   if (d.heat) { U.heat = d.heat; U.dance = 0; U.follow = false; saveU(); return render(); }
@@ -451,7 +582,7 @@ document.addEventListener('click', e => {
   if (t.id === 'floor') { put('onFloor', U.sel); return commit(`Heat ${U.sel} on the floor`); }
   if (t.id === 'next') { const i = S.heats.findIndex(h => h.no == S.onFloor); const g = S.onFloor ? group(H(S.onFloor)) : []; let k = i + 1; while (S.heats[k] && (g.includes(S.heats[k]) || !bibsOf(S.heats[k]).length)) k++; const n = S.heats[k] || S.heats.find(h => bibsOf(h).length); put('onFloor', n.no); U.sel = n.no; return commit(`Heat ${n.no} on the floor`); }
   if (t.id === 'demo') { const filled = demoFill(H(U.sel)); if (CLOUD) filled.forEach(j => C.fill(U.sel, j, payload(U.sel, j)).catch(() => {})); return commit(`Demo marks filled for heat ${U.sel}`); }
-  if (t.id === 'pub') { const h = H(U.sel), r = compute(h); put('pub:' + h.no, { ts: Date.now(), ...(r.kind === 'recall' ? { recalled: r.recalled.slice(), crosses: S.crosses[h.no] || {} } : { marks: S.marks[h.no] || {} }) }); return commit(`Heat ${h.no} ${r.kind === 'recall' ? 'recalls' : 'result'} published`); }
+  if (t.id === 'pub') { const h = H(U.sel), r = compute(h); put('pub:' + h.no, { ts: Date.now(), dq: r.dq, ...(r.kind === 'recall' ? { recalled: r.recalled.slice(), crosses: S.crosses[h.no] || {} } : { marks: S.marks[h.no] || {} }) }); return commit(`Heat ${h.no} ${r.kind === 'recall' ? 'recalls' : 'result'} published`); }
   if (t.id === 'unpub') { put('pub:' + U.sel, null); return commit(`Heat ${U.sel} result withdrawn`); }
   if (d.unlock) { delete (S.submitted[U.sel]||{})[d.unlock]; delete S.published[U.sel]; if (CLOUD) C.unlock(U.sel, d.unlock).catch(() => {}); return commit(`Judge ${d.unlock} card unlocked for heat ${U.sel}`); }
   if (d.rn) { put('rn:' + U.sel, +d.rn); return commit(`Heat ${U.sel} recall set to ${d.rn}`); }
@@ -466,6 +597,8 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'follow') { U.follow = t.checked; saveU(); render(); }
+  if (t.id === 'ifollow') { U.ifollow = t.checked; render(); }
+  if (t.id === 'iheat') { U.iheat = t.value; U.ifollow = false; render(); }
   if (t.id === 'rn') { put('rn:' + U.sel, Math.max(1, +t.value || 1)); commit(`Heat ${U.sel} recall set to ${t.value}`); }
   if (t.id === 'rf') { U.rf = t.value; render(); }
   if (t.id === 'cn') { setData('comp', t.value); commit(); }
@@ -479,11 +612,12 @@ if (CLOUD) {
   try { U.pin = U.judge ? localStorage.getItem('asarc-jpin-' + U.judge) : null; } catch(e) {}
   $('#app').innerHTML = '<p class="note">Connecting to the competition…</p>';
   C.boot({
-    reset: () => { const keep = S; S = blank(); S.comp = keep.comp; S.couples = keep.couples; S.heats = keep.heats; S.judges = keep.judges; },
+    reset: () => { const keep = S; S = blank(); S.comp = keep.comp; S.couples = keep.couples; S.heats = keep.heats; S.judges = keep.judges; S.reports = keep.reports || []; },
     data: applyData, live: applyLive,
     pending: (heat, judge) => (S.submitted[heat] ??= {})[judge] ??= Date.now(),
     rejected: (heat, judge) => { if (S.submitted[heat]) delete S.submitted[heat][judge]; },
     marks: rows => { S.marks = {}; S.crosses = {}; rows.forEach(r => { (S.marks[r.heat_no] ??= {})[r.judge_id] = r.payload.marks || {}; (S.crosses[r.heat_no] ??= {})[r.judge_id] = r.payload.crosses || {}; }); },
+    reports: rows => { S.reports = rows.map(x => ({ id: x.id, heat: x.heat_no, bib: x.bib, dance: x.dance, kind: x.kind, note: x.note, action: x.action, status: x.status, by: x.by_name, told: x.told_pro, toldAt: x.told_at, at: x.created_at })); },
     onChange: () => { restoreDraft(); if (!document.querySelector('.modal') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); else { const np = $('#net'); if (np) np.innerHTML = netPill(); } },
     onError: toast,
   }).then(() => { restoreDraft(); render(); }).catch(err => { $('#app').innerHTML = `<div class="card"><h3>Could not reach the competition server</h3><p class="note">${esc(err.message)}</p><p class="note">Check the wifi, then reload this page.</p></div>`; });

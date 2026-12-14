@@ -3,7 +3,7 @@
 <script>
 // The parent page is the "database". It mirrors supabase/schema.sql: PIN checks, publish lock, realtime.
 const port = location.port, base = p => `http://127.0.0.1:${p}/tests/harness/device.html`;
-const db = { comp_data: {}, live: {}, marks: {}, pins: { A: '1111', B: '2222', C: '3333', D: '4444', E: '5555', F: '6666', __scrut: '9999' } };
+const db = { comp_data: {}, live: {}, marks: {}, reports: {}, pins: { A: '1111', B: '2222', C: '3333', D: '4444', E: '5555', F: '6666', __scrut: '9999', __invig: '7777' } };
 const off = new Set(); const log = [];
 const frames = ['judge','scrut','track'].map(id => document.getElementById(id));
 const who = w => frames.find(f => f.contentWindow === w)?.id;
@@ -11,11 +11,16 @@ function emit(table, payload) { frames.forEach(f => f.contentWindow.postMessage(
 function setLive(k, v) { if (v == null) { delete db.live[k]; emit('live', { eventType: 'DELETE', old: { key: k } }); } else { db.live[k] = v; emit('live', { eventType: 'UPDATE', new: { key: k, value: v } }); } }
 const ok = (w, p) => db.pins[w] === p && w !== undefined;
 const rpcs = {
-  judge_login: a => a.p_judge !== '__scrut' && ok(a.p_judge, a.p_pin),
+  judge_login: a => !a.p_judge.startsWith('__') && ok(a.p_judge, a.p_pin),
+  invig_login: a => ok('__invig', a.p_pin),
+  invig_report: a => { if (!ok('__invig', a.p_pin)) return 'bad_pin'; const r = a.p_report; if (!db.reports[r.id]) db.reports[r.id] = { id: r.id, heat_no: r.heat, bib: +r.bib, dance: r.dance, kind: r.kind, note: r.note, action: r.action, status: r.action === 'warning' ? 'warning' : 'open', by_name: r.by, told_pro: null, told_at: null, created_at: new Date().toISOString() }; setLive('rv', Date.now()); return 'ok'; },
+  invig_list: a => { if (!ok('__invig', a.p_pin)) throw 'Wrong invigilator PIN.'; return Object.values(db.reports); },
+  scrut_reports: a => { if (!ok('__scrut', a.p_pin)) throw 'Wrong scrutineer PIN.'; return Object.values(db.reports); },
+  scrut_report_set: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; const r = db.reports[a.p_id]; if (r) { if (a.p_status) r.status = a.p_status; if (a.p_told != null) { r.told_pro = a.p_told || null; r.told_at = a.p_told ? new Date().toISOString() : null; } } setLive('rv', Date.now()); return 'ok'; },
   scrut_login: a => ok('__scrut', a.p_pin),
   scrut_exists: () => !!db.pins.__scrut,
   scrut_init: a => { if (db.pins.__scrut) return 'exists'; db.pins.__scrut = a.p_new; return 'ok'; },
-  submit_marks: a => { if (!ok(a.p_judge, a.p_pin)) return 'bad_pin'; if (db.live['pub:' + a.p_heat]) throw 'Heat ' + a.p_heat + ' has already been published.';
+  submit_marks: a => { if (a.p_judge.startsWith('__') || !ok(a.p_judge, a.p_pin)) return 'bad_pin'; if (db.live['pub:' + a.p_heat]) throw 'Heat ' + a.p_heat + ' has already been published.';
     const k = a.p_heat + '|' + a.p_judge; if (db.marks[k]) return 'already'; db.marks[k] = { heat_no: a.p_heat, judge_id: a.p_judge, payload: a.p_payload }; setLive('sub:' + a.p_heat + ':' + a.p_judge, Date.now()); return 'ok'; },
   scrut_put: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; setLive(a.p_key, a.p_value); return 'ok'; },
   scrut_data: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.comp_data[a.p_key] = a.p_value; emit('comp_data', { eventType: 'UPDATE', new: { key: a.p_key, value: a.p_value } }); return 'ok'; },
@@ -23,7 +28,7 @@ const rpcs = {
   scrut_fill: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.marks[a.p_heat + '|' + a.p_judge] = { heat_no: a.p_heat, judge_id: a.p_judge, payload: a.p_payload }; setLive('sub:' + a.p_heat + ':' + a.p_judge, Date.now()); return 'ok'; },
   scrut_unlock: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; delete db.marks[a.p_heat + '|' + a.p_judge]; setLive('sub:' + a.p_heat + ':' + a.p_judge, null); setLive('pub:' + a.p_heat, null); return 'ok'; },
   scrut_set_pin: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.pins[a.p_who] = a.p_new; return 'ok'; },
-  scrut_reset: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.marks = {}; Object.keys(db.live).forEach(k => setLive(k, null)); return 'ok'; },
+  scrut_reset: a => { if (!ok('__scrut', a.p_pin)) return 'bad_pin'; db.marks = {}; db.reports = {}; Object.keys(db.live).forEach(k => setLive(k, null)); return 'ok'; },
 };
 addEventListener('message', e => {
   const m = e.data; if (!m || !m.op) return; const dev = who(e.source);
@@ -84,6 +89,38 @@ async function run() {
   for (const h of ['36a', '36b']) { click('scrut', `tr[data-sel="${h}"]`); await sleep(50); click('scrut', '#demo'); await sleep(300); const t = D('scrut').querySelector('[data-rn]'); if (t) { t.click(); await sleep(200); } click('scrut', '#pub'); await sleep(300); }
   click('scrut', 'tr[data-sel="125"]'); await sleep(100);
   check('final 125 filled from recalls', +D('scrut').querySelector('tr[data-sel="125"] td.n').textContent >= 4);
+
+  // ---- invigilator ----
+  check('invigilator PIN cannot submit marks', rpcs.submit_marks({ p_judge: '__invig', p_pin: '7777', p_heat: '29', p_payload: {} }) === 'bad_pin');
+  click('scrut', 'tr[data-sel="29"]'); await sleep(50); click('scrut', '#floor'); await sleep(200); click('scrut', '#demo'); await sleep(400);
+  W('track').location.hash = '#invigilator'; await sleep(200);
+  D('track').querySelector('#iname').value = 'Pat'; D('track').querySelector('#ip').value = '1234'; D('track').querySelector('#iform').requestSubmit(); await sleep(200);
+  check('invigilator wrong PIN refused', /does not match/.test(D('track').querySelector('#iperr').textContent));
+  D('track').querySelector('#ip').value = '7777'; D('track').querySelector('#iform').requestSubmit(); await sleep(300);
+  check('invigilator follows floor to heat 29', /Heat 29/.test(D('track').querySelector('.heatT')?.textContent || ''));
+  off.add('track');
+  click('track', '[data-ibib="7"]'); await sleep(50); click('track', '[data-ik="lift"]'); D('track').querySelector('#inote').value = 'Lift in Bronze'; click('track', '[data-iact="dq"]'); await sleep(300);
+  check('offline: report kept on tablet', !db.reports || !Object.keys(db.reports).length);
+  check('offline: report listed as sending', /sending/.test(D('track').body.textContent));
+  off.delete('track'); W('track').dispatchEvent(new Event('online')); await sleep(1200);
+  check('back online: DQ call delivered', Object.values(db.reports).some(r => r.bib === 7 && r.status === 'open' && r.kind === 'lift' && r.by_name === 'Pat'));
+  click('track', '[data-ibib="22"]'); await sleep(50); click('track', '[data-ik="costume"]'); click('track', '[data-iact="warning"]'); await sleep(800);
+  check('warning delivered', Object.values(db.reports).some(r => r.bib === 22 && r.status === 'warning'));
+  check('public cannot see reports', !Object.keys(db.live).some(k => /rep|dq/.test(k)) && !JSON.stringify(db.live).includes('Lift'));
+  click('scrut', 'tr[data-sel="29"]'); await sleep(200);
+  check('scrutineer sees DQ call and publish is blocked', /DQ called/.test(D('scrut').body.textContent) && D('scrut').querySelector('#pub').disabled);
+  check('scrutineer summary lists it', /waiting for your decision/.test(D('scrut').body.textContent));
+  click('scrut', '[data-rset][data-st="dq"]'); await sleep(500);
+  check('DQ confirmed', Object.values(db.reports).some(r => r.bib === 7 && r.status === 'dq'));
+  click('scrut', '#pub'); await sleep(400);
+  check('published result leaves out the DQ couple', (db.live['pub:29'].dq || []).includes(7));
+  W('track').location.hash = '#results'; await sleep(300);
+  const sheet = [...D('track').querySelectorAll('.sheet')].find(x => /Heat 29/.test(x.textContent));
+  check('public results: 4 couples, no #7, no reasons shown', sheet && sheet.querySelectorAll('tbody tr').length === 4 && !/\b7\b.*Sarina|Lift|Disqualif/.test(sheet.textContent));
+  const placesOk = sheet && [...sheet.querySelectorAll('tbody tr')].every(tr => [...tr.querySelectorAll('.mk')].every(m => +m.textContent <= 4));
+  check('remaining marks close up to 1-4', placesOk);
+  const told = D('scrut').querySelector('[data-told]'); told.click(); await sleep(400);
+  check('professional told recorded', Object.values(db.reports).some(r => r.told_pro));
   document.title = results.every(r => r.startsWith('PASS')) ? 'ALL PASS' : 'SOME FAIL';
   document.body.insertAdjacentHTML('afterbegin', '<pre id="out">' + results.join('\n') + '\n' + log.length + ' calls</pre>');
 }

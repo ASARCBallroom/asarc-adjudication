@@ -92,6 +92,10 @@ tr.click{cursor:pointer}
 .board .it .b{font:800 clamp(24px,3vw,40px) Outfit,sans-serif}
 .board .it.first{background:#b8995a!important;color:#1d1a16}.board .it.first .p{color:#1d1a16}.board .it.first small{color:#3b3326}
 .board small{color:#c9bea9}
+.board .marks{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:15px}.board .marks .mk{min-width:28px;text-align:center;margin-right:3px;padding:1px 0}
+.board .marks .dm{display:inline-flex;align-items:center;gap:3px}.board .marks .dm small{margin-right:4px}.board .it.first .marks small{color:#3b3326}
+.board .marks .mk.x{background:var(--gold);color:#1d1a16}.board .marks .mk.o{background:#ffffff1a;color:#ffffff66}.board .marks .dm>small:last-child{margin-left:6px}
+.board .anon{display:block;margin-top:14px;font-size:14px}
 @media(prefers-reduced-motion:no-preference){.board .it{animation:in .5s both}@keyframes in{from{opacity:0;transform:translateY(12px)}}}
 .board.solo{grid-template-columns:minmax(0,1fr)}
 .trk .tr{display:grid;grid-template-columns:clamp(70px,9vw,140px) 80px minmax(0,1fr) auto;gap:18px;align-items:baseline;padding:14px 18px;border-radius:14px;margin-bottom:8px;background:#ffffff0a}
@@ -113,6 +117,12 @@ tr.click{cursor:pointer}
 @media print{header,nav,.noprint{display:none!important}.sheet{border:0;page-break-after:always}}
 @media(max-width:900px){.board{grid-template-columns:minmax(0,1fr)}.board .deck{border-left:0;padding-left:0;border-top:1px solid #b8995a55;padding-top:18px}.board .now{align-items:flex-start;text-align:left}.jwrap,.swrap{grid-template-columns:minmax(0,1fr)}.hlist{max-height:none;flex-direction:row;overflow-x:auto}.hlist button{flex:none;min-width:150px}}
 @media(max-width:600px){table{font-size:13px}.board .it{grid-template-columns:56px 70px minmax(0,1fr)}.board .it>:last-child{display:none}.grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}}
+.pill.bad{background:#b3261e1f;color:#b3261e}
+.rep{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card)}
+.rep.open,.rep.dq{border-left-color:#b3261e}.rep.warning{border-left-color:var(--warn)}.rep.dismissed{opacity:.6}
+.cpl.flag{border-color:var(--warn)}.cpl .rk.wn{background:var(--warn);color:#fff}.cpl .rk.dq{background:#b3261e;color:#fff}
+.iwrap>.card{align-self:start}@media(max-width:900px){.iwrap>.card{order:-1}}
+.modal .tabs button{min-height:40px;font-size:14px}
 .modal{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
 .modal>div{background:var(--bg);border-radius:16px;padding:22px;max-width:420px;width:100%}
 textarea{width:100%;min-height:140px;font:13px ui-monospace,monospace}
@@ -125,7 +135,7 @@ label{font-size:14px;font-weight:600;display:block;margin-bottom:4px}
 <header>
 <h1><img src="../../assets/asarc-logo-white.png" alt="ASARC, Australian Smooth &amp; Rhythm Classic"><small id="compName">Adjudication</small></h1>
 <nav id="nav">
-<a href="#judge">Judge</a><a href="#scrutineer">Scrutineer</a><a href="#results">Results</a><a href="#tracker">Heat tracker</a><a href="#scoreboard">Scoreboard</a><a href="#setup">Setup</a>
+<a href="#judge">Judge</a><a href="#invigilator">Invigilator</a><a href="#scrutineer">Scrutineer</a><a href="#results">Results</a><a href="#tracker">Heat tracker</a><a href="#scoreboard">Scoreboard</a><a href="#setup">Setup</a>
 </nav>
 <span id="net"></span>
 </header>

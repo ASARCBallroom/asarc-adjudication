@@ -23,8 +23,10 @@
   const C = {
     connected: false,
     scrutPin: sessionStorage.getItem('asarc-scrut') || null,
+    invigPin: localStorage.getItem('asarc-ipin') || null,
     pending: () => outbox.length,
     pendingFor: (heat, judge) => outbox.some(o => o.args.p_heat === heat && o.args.p_judge === judge),
+    pendingReports: () => outbox.filter(o => o.fn === 'invig_report').map(o => o.args.p_report),
   };
   const isNetwork = err => !err || !err.code || /fetch|network|timeout/i.test(err.message || '');
   const note = (k) => hooks.onChange && hooks.onChange(k);
@@ -48,7 +50,7 @@
     hooks.reset && hooks.reset();
     d.forEach(r => hooks.data(r.key, r.value));
     l.forEach(r => hooks.live(r.key, r.value));
-    outbox.forEach(o => hooks.pending && hooks.pending(o.args.p_heat, o.args.p_judge));
+    outbox.forEach(o => o.fn === 'submit_marks' && hooks.pending && hooks.pending(o.args.p_heat, o.args.p_judge));
   }
   async function pullAll() {
     const [d, l] = await Promise.all([sb.from('comp_data').select('key,value'), sb.from('live').select('key,value')]);
@@ -57,6 +59,7 @@
     ls.set(CACHE, { d: d.data, l: l.data });   // so a tablet that reloads with no wifi still has its heats
     applyRows(d.data, l.data);
     if (C.scrutPin) await C.loadMarks().catch(() => {});
+    if (C.scrutPin || C.invigPin) await C.loadReports().catch(() => {});
     C.synced = true;
     note('all');
   }
@@ -73,6 +76,7 @@
         const key = (p.new && p.new.key) || (p.old && p.old.key);
         hooks.live(key, p.eventType === 'DELETE' ? null : p.new.value);
         if (C.scrutPin && key && key.startsWith('sub:')) marksSoon();
+        if (key === 'rv' && (C.scrutPin || C.invigPin)) reportsSoon();
         note(key);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'comp_data' }, p => {
@@ -96,7 +100,8 @@
     flush();
   };
 
-  let mt;
+  let mt, rt;
+  const reportsSoon = () => { clearTimeout(rt); rt = setTimeout(() => C.loadReports().then(() => note('reports')).catch(() => {}), 300); };
   const marksSoon = () => { clearTimeout(mt); mt = setTimeout(() => C.loadMarks().then(() => note('marks')).catch(() => {}), 300); };
   C.loadMarks = async () => {
     const { data, error } = await sb.rpc('scrut_marks', { p_pin: C.scrutPin });
@@ -117,23 +122,43 @@
     try {
       while (outbox.length) {
         const o = outbox[0];
+        const heat = o.args.p_heat || (o.args.p_report || {}).heat;
         try {
           const r = await rpc(o.fn, o.args);
-          if (r === 'bad_pin') fail(`Heat ${o.args.p_heat}: your PIN was not accepted, so this card was not sent. Please sign in again.`);
+          if (r === 'bad_pin') fail(`Heat ${heat}: your PIN was not accepted, so this ${o.fn === 'invig_report' ? 'report' : 'card'} was not sent. Please sign in again.`);
         } catch (e) {
           if (isNetwork(e)) break; // keep it, try again later
-          fail(`Heat ${o.args.p_heat}: ${e.message}`);
-          hooks.rejected && hooks.rejected(o.args.p_heat, o.args.p_judge);
+          fail(`Heat ${heat}: ${e.message}`);
+          if (o.fn === 'submit_marks') hooks.rejected && hooks.rejected(o.args.p_heat, o.args.p_judge);
         }
         outbox.shift(); ls.set(OB, outbox); note('outbox');
+        if (o.fn === 'invig_report') C.loadReports().then(() => note('reports')).catch(() => {});
       }
     } finally { flushing = false; }
   }
 
+  // ---- invigilator ----
+  C.invigLogin = async (pin) => {
+    const ok = await rpc('invig_login', { p_pin: pin });
+    if (ok) { C.invigPin = pin; localStorage.setItem('asarc-ipin', pin); await C.loadReports().catch(() => {}); }
+    return ok;
+  };
+  C.invigOut = () => { C.invigPin = null; localStorage.removeItem('asarc-ipin'); };
+  // Reports go through the same outbox as judges' cards, so nothing is lost if the wifi drops.
+  C.report = (rep) => { outbox.push({ fn: 'invig_report', args: { p_pin: C.invigPin, p_report: rep } }); ls.set(OB, outbox); note('outbox'); flush(); };
+  C.loadReports = async () => {
+    const fn = C.scrutPin ? 'scrut_reports' : C.invigPin ? 'invig_list' : null;
+    if (!fn) return;
+    const { data, error } = await sb.rpc(fn, { p_pin: C.scrutPin || C.invigPin });
+    if (error) { if (!C.scrutPin && /Wrong invigilator PIN/.test(error.message)) { C.invigOut(); note('auth'); } throw error; }
+    hooks.reports && hooks.reports(data || []);
+  };
+  C.reportSet = (id, status, told) => scrut('scrut_report_set', { p_id: id, p_status: status ?? null, p_told: told ?? null });
+
   // ---- scrutineer ----
   C.scrutLogin = async (pin) => {
     const ok = await rpc('scrut_login', { p_pin: pin });
-    if (ok) { C.scrutPin = pin; sessionStorage.setItem('asarc-scrut', pin); await C.loadMarks(); }
+    if (ok) { C.scrutPin = pin; sessionStorage.setItem('asarc-scrut', pin); await C.loadMarks(); await C.loadReports().catch(() => {}); }
     return ok;
   };
   C.scrutExists = () => rpc('scrut_exists', {});

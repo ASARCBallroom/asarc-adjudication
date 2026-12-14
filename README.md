@@ -9,7 +9,8 @@ and the scoreboard.
 | Tab | Who | What it does |
 | --- | --- | --- |
 | Judge | Adjudicators, on tablets (phones work too) | Sign in with a PIN. Tap couples in finishing order; places are colour coded (gold, silver, bronze, then blue, teal, purple, pink). In semis, tap the couples to recall. "Follow the floor" jumps to whatever heat is on. |
-| Scrutineer | Scrutineer's desk | Running order with which judges are in, put heats on the floor, check marks, settle recall ties, publish or withdraw results, unlock a judge's card. |
+| Invigilator | Invigilator, on a tablet or phone | Sign in with the invigilator PIN. Follows the floor; tap a couple to log a warning or call a DQ (issue type, dance, note). Works offline like the judges' cards. Reports are private. |
+| Scrutineer | Scrutineer's desk | Running order with which judges are in, put heats on the floor, check marks, settle recall ties, publish or withdraw results, unlock a judge's card. Decide invigilator reports: confirm or reject a DQ call, upgrade or dismiss a warning, and record which professional was told. A heat can't be published while a DQ call is undecided; a confirmed DQ drops the couple from that heat and the other couples' marks close up. |
 | Results | Anyone | Full results sheets with every judge's marks and skating notes. Print or copy as text. |
 | Heat tracker | Marshalling screen, phones | Heat on the floor, the next heat ("Up next · in marshalling now"), the two after ("Head to marshalling") and their bibs. Results drop in as they are published. |
 | Scoreboard | Main projector, phones | Latest published results only, rotating. |

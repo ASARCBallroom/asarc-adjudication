@@ -44,6 +44,25 @@ create table if not exists pin_fails (
   last_at timestamptz not null default now()
 );
 
+-- Invigilator reports. Private: never readable by the public, only through the functions below.
+create table if not exists reports (
+  id text primary key,             -- made on the invigilator's tablet, so a re-send after a dropout is harmless
+  heat_no text not null,
+  bib int not null,
+  dance text,
+  kind text not null,              -- 'syllabus', 'lift', 'costume', 'eligibility', 'conduct', 'other'
+  note text,
+  action text not null check (action in ('warning', 'dq')),   -- what the invigilator called
+  status text not null default 'open' check (status in ('open', 'warning', 'dq', 'dismissed')),
+  by_name text,
+  told_pro text,                   -- the professional the decision was passed to
+  told_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table reports enable row level security;
+revoke all on reports from anon, authenticated;
+
 alter table comp_data enable row level security;
 alter table live      enable row level security;
 alter table marks     enable row level security;
@@ -89,7 +108,7 @@ end $$;
 create or replace function judge_login(p_judge text, p_pin text) returns boolean
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if p_judge = '__scrut' then return false; end if;
+  if p_judge like '\_\_%' then return false; end if;  -- '__scrut', '__invig' are not judges
   return check_pin(p_judge, p_pin);
 end $$;
 
@@ -104,7 +123,7 @@ begin return check_pin('__scrut', p_pin); end $$;
 create or replace function submit_marks(p_judge text, p_pin text, p_heat text, p_payload jsonb) returns text
 language plpgsql security definer set search_path = public, extensions as $$
 begin
-  if p_judge = '__scrut' or not check_pin(p_judge, p_pin) then return 'bad_pin'; end if;
+  if p_judge like '\_\_%' or not check_pin(p_judge, p_pin) then return 'bad_pin'; end if;
   if exists(select 1 from live where key = 'pub:' || p_heat) then
     raise exception 'Heat % has already been published. Ask the scrutineer to unlock your card.', p_heat;
   end if;
@@ -188,6 +207,7 @@ begin
   if not check_pin('__scrut', p_pin) then return 'bad_pin'; end if;
   delete from marks where true;
   delete from live where true;
+  delete from reports where true;
   return 'ok';
 end $$;
 
@@ -212,3 +232,59 @@ grant execute on function scrut_init(text) to anon, authenticated;
 create or replace function scrut_exists() returns boolean
 language sql security definer set search_path = public as $$ select exists(select 1 from pins where who = '__scrut') $$;
 grant execute on function scrut_exists() to anon, authenticated;
+
+-- ---------- Invigilator ----------
+-- The invigilator signs in with the '__invig' PIN (set by the scrutineer in Setup).
+-- A warning counts straight away; a DQ call waits for the scrutineer / competition owner to confirm it.
+create or replace function invig_login(p_pin text) returns boolean
+language plpgsql security definer set search_path = public, extensions as $$
+begin return check_pin('__invig', p_pin); end $$;
+
+create or replace function invig_report(p_pin text, p_report jsonb) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare a text := p_report->>'action';
+begin
+  if not check_pin('__invig', p_pin) then return 'bad_pin'; end if;
+  if a not in ('warning', 'dq') then raise exception 'Unknown outcome %', a; end if;
+  insert into reports(id, heat_no, bib, dance, kind, note, action, status, by_name)
+  values (p_report->>'id', p_report->>'heat', (p_report->>'bib')::int, p_report->>'dance', coalesce(p_report->>'kind', 'other'),
+          left(p_report->>'note', 1000), a, case when a = 'warning' then 'warning' else 'open' end, left(p_report->>'by', 80))
+  on conflict (id) do nothing;
+  insert into live(key, value) values ('rv', to_jsonb(floor(extract(epoch from now()) * 1000)))
+    on conflict (key) do update set value = excluded.value, updated_at = now();   -- tells open screens to re-read reports (says nothing about them)
+  return 'ok';
+end $$;
+
+create or replace function invig_list(p_pin text) returns setof reports
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not check_pin('__invig', p_pin) then raise exception 'Wrong invigilator PIN.'; end if;
+  return query select * from reports order by created_at;
+end $$;
+
+create or replace function scrut_reports(p_pin text) returns setof reports
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not check_pin('__scrut', p_pin) then raise exception 'Wrong scrutineer PIN.'; end if;
+  return query select * from reports order by created_at;
+end $$;
+
+-- Decide a report: status 'warning', 'dq' or 'dismissed', and/or record which professional was told.
+create or replace function scrut_report_set(p_pin text, p_id text, p_status text, p_told text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not check_pin('__scrut', p_pin) then return 'bad_pin'; end if;
+  if p_status is not null and p_status not in ('open', 'warning', 'dq', 'dismissed') then raise exception 'Unknown status %', p_status; end if;
+  update reports set
+    status = coalesce(p_status, status),
+    told_pro = case when p_told is null then told_pro when p_told = '' then null else left(p_told, 120) end,
+    told_at = case when p_told is null then told_at when p_told = '' then null else now() end,
+    updated_at = now()
+  where id = p_id;
+  insert into live(key, value) values ('rv', to_jsonb(floor(extract(epoch from now()) * 1000)))
+    on conflict (key) do update set value = excluded.value, updated_at = now();   -- tells open screens to re-read reports (says nothing about them)
+  return 'ok';
+end $$;
+
+grant execute on function invig_login(text), invig_report(text, jsonb), invig_list(text),
+  scrut_reports(text), scrut_report_set(text, text, text, text) to anon, authenticated;
