@@ -3,6 +3,13 @@
   publish = "."
   command = ""
 
+# Short link for the judges' tablets: locks the device to the judge screens.
+[[redirects]]
+  from = "/judge"
+  to = "/?mode=judge"
+  status = 302
+  force = true
+
 # Keep test pages off the live site.
 [[redirects]]
   from = "/tests/*"

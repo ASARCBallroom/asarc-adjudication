@@ -1,0 +1,16 @@
+{
+  "name": "ASARC Judge",
+  "short_name": "ASARC Judge",
+  "description": "Adjudicator marking for the Australian Smooth & Rhythm Classic.",
+  "id": "/?mode=judge",
+  "start_url": "/?mode=judge",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#2e2a24",
+  "theme_color": "#2e2a24",
+  "icons": [
+    { "src": "assets/judge-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "assets/judge-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

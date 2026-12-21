@@ -16,6 +16,15 @@ and the scoreboard.
 | Scoreboard | Main projector, phones | Latest published results only, rotating. |
 | Setup | Scrutineer | Competition name, judges and PINs, import couples and heats from the Mastersheet, clear all marks. |
 
+## Judge-only tablets
+
+Open **`/judge`** (for example `https://asarc-adjudication.netlify.app/judge`) on a dedicated
+adjudicator tablet. That device is then locked to the judge sign-in and marking screens: the other
+tabs are hidden, and typing another tab's address goes back to the judge screen. The lock is kept on
+the device through reloads and restarts, and "Add to Home screen" opens straight into the judge view.
+To unlock the tablet, tap "Unlock this tablet (scrutineer only)" under the sign-in card and enter the
+scrutineer PIN.
+
 ## Scoring rules
 
 * Each judge ranks every couple 1st to last. A couple's total is the sum of the judges' places; lowest wins.

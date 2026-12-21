@@ -10,6 +10,9 @@ const JUDGES = [
   {id:'A',name:'Genna Flanagan',pin:'1111'},{id:'B',name:'Robert Cuddy',pin:'2222'},{id:'C',name:'Rommel Olson',pin:'3333'},
   {id:'D',name:'Quintin James',pin:'4444'},{id:'E',name:'Lauren Choukri',pin:'5555'},{id:'F',name:'Sue Gillingham',pin:'6666'}];
 const INVIG_DEMO_PIN = '7777';
+// Judge-only tablet: set by the inline script in index.html (?mode=judge or /judge). Only the judge
+// sign-in and marking screens can be reached; leaving needs the scrutineer PIN.
+const JUDGE_ONLY = document.documentElement.classList.contains('judge-only');
 const blank = () => ({ comp:'ASARC', judges:[], couples:[], heats:[], marks:{}, crosses:{}, submitted:{}, onFloor:null, published:{}, recallN:{}, reports:[], log:[] });
 const fresh = () => ({ ...blank(), comp:'ASARC 2027', judges:JUDGES.map(j=>({...j})), couples:SAMPLE.couples, heats:SAMPLE.heats });
 let S;
@@ -129,7 +132,7 @@ function viewJudge() {
         ${S.judges.map(j => `<button class="cpl" data-pick="${esc(j.id)}" style="min-height:80px"><span class="bib" style="font-size:28px">${esc(j.id)}</span><span class="nm">${esc(j.name)}</span></button>`).join('')}
       </div>
       ${CLOUD ? "" : `<p class="sample">Prototype PINs: 1111 for A, 2222 for B, and so on.</p>`}
-    </div>`;
+    </div>${JUDGE_ONLY ? '<button class="jo-exit" id="joexit">Unlock this tablet (scrutineer only)</button>' : ''}`;
   const j = S.judges.find(x => x.id === U.judge);
   const mine = S.heats.filter(h => !h.fromSemi || bibsOf(h).length);
   if (!mine.length) return noHeats();
@@ -556,7 +559,23 @@ function netPill() {
 
 // ---------- render & events ----------
 const views = {judge:viewJudge, invigilator:viewInvig, scrutineer:viewScrut, results:viewResults, tracker:viewTracker, scoreboard:viewBoard, setup:viewSetup};
-function route() { const r = location.hash.slice(1); return views[r] ? r : 'judge'; }
+function route() {
+  if (JUDGE_ONLY) { if (location.hash && location.hash !== '#judge') history.replaceState(null, '', location.pathname + location.search + '#judge'); return 'judge'; }
+  const r = location.hash.slice(1); return views[r] ? r : 'judge';
+}
+function unlockModal() {
+  $('#modal').innerHTML = `<div class="modal"><div><h3>Unlock this tablet</h3><p class="note">This tablet only shows the judges' screens. Enter the scrutineer PIN to bring back all the tabs on this device.</p>
+    <form id="jof"><input id="jop" type="password" inputmode="numeric" autocomplete="off" style="width:100%;font-size:24px;text-align:center" aria-label="Scrutineer PIN">
+    <p id="joerr" class="note" style="color:#b3261e"></p><div class="row"><button class="pri" type="submit">Unlock</button><button type="button" id="jocancel">Cancel</button></div></form></div></div>`;
+  $('#jop').focus();
+  $('#jocancel').onclick = () => $('#modal').innerHTML = '';
+  $('#jof').onsubmit = async e => { e.preventDefault();
+    if (CLOUD) { $('#joerr').textContent = 'Checking…';
+      try { if (!(await C.scrutLogin($('#jop').value))) return $('#joerr').textContent = 'That PIN does not match.'; C.scrutOut(); }
+      catch (err) { return $('#joerr').textContent = /fetch|network/i.test(err.message) ? 'No connection. Check the wifi and try again.' : err.message; } }
+    try { localStorage.removeItem('asarc-judge-only'); } catch(e) {}
+    history.replaceState(null, '', location.pathname + '#judge'); location.reload(); };
+}
 function render() {
   const r = route(); $('#compName').textContent = S.comp + ' · Adjudication';
   document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + r));
@@ -600,6 +619,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,tr[data-sel]'); if (!t) return;
   const d = t.dataset;
   if (d.pick) return pinModal(d.pick);
+  if (t.id === 'joexit') return unlockModal();
   if (d.ibib) return invigModal(d.ih, d.ibib);
   if (d.ik) { U.ik = d.ik; document.querySelectorAll('[data-ik]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ik === d.ik)); return; }
   if (d.iact) return sendReport(d.ih, d.ib, d.iact);
