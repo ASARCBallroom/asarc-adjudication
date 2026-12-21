@@ -4,7 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="assets/asarc-logo-white.png">
+<link rel="apple-touch-icon" href="assets/judge-icon-192.png">
+<meta name="theme-color" content="#2e2a24">
 <title>ASARC adjudication</title>
+<script>
+// Judge-only tablet mode. Opening the site with ?mode=judge (or /judge) locks this device to the
+// judge screens until the scrutineer PIN unlocks it. It runs before anything else so the other tabs
+// never flash up, a scrutineer sign-in left over in this browser is dropped, and "Add to Home
+// screen" opens the judge view.
+(function () { try {
+  if (new URLSearchParams(location.search).get('mode') === 'judge') localStorage.setItem('asarc-judge-only', '1');
+  if (localStorage.getItem('asarc-judge-only') !== '1') return;
+  document.documentElement.classList.add('judge-only');
+  sessionStorage.removeItem('asarc-scrut');
+  var m = document.createElement('link'); m.rel = 'manifest'; m.href = 'judge.webmanifest'; document.head.appendChild(m);
+} catch (e) {} })();
+</script>
 <meta name="claude:search" content="A ballroom dance competition judging app. Adjudicators rank couples or mark recall crosses on a tablet, the scrutineer tracks which judges have submitted and publishes results, and the system totals placements with skating-system tie breaks. Includes printable results sheets and a full-screen live scoreboard, like a digital scrutineering or dancesport scoring system.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -136,6 +151,10 @@ tr.click{cursor:pointer}
 textarea{width:100%;min-height:140px;font:13px ui-monospace,monospace}
 label{font-size:14px;font-weight:600;display:block;margin-bottom:4px}
 .net{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:#ffffff22;color:#fff}.net.ok{background:#1f8a5a}.net.warn{background:#c9761a}
+/* judge-only tablet */
+.judge-only nav a:not([href="#judge"]){display:none}
+.jo-pill{display:none}.judge-only .jo-pill{display:inline-flex;font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;border:1px solid #b8995a88;color:#e8dcc4}
+.jo-exit{display:block;margin:28px auto 0;background:none;color:var(--mute);font-size:13px;font-weight:500;min-height:44px;text-decoration:underline}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1d1a16;color:#fff;padding:14px 20px;border-radius:12px;box-shadow:0 10px 30px #0006;z-index:20;max-width:min(560px,92vw);font-weight:600}
 </style>
 </head>
@@ -145,6 +164,7 @@ label{font-size:14px;font-weight:600;display:block;margin-bottom:4px}
 <nav id="nav">
 <a href="#judge">Judge</a><a href="#invigilator">Invigilator</a><a href="#scrutineer">Scrutineer</a><a href="#results">Results</a><a href="#tracker">Heat tracker</a><a href="#scoreboard">Scoreboard</a><a href="#setup">Setup</a>
 </nav>
+<span class="jo-pill">Judge tablet</span>
 <span id="net"></span>
 </header>
 <main id="app"></main>
